@@ -65,7 +65,7 @@ struct TrackListView: View {
     @EnvironmentObject private var library: LibraryStore
     @State private var upTarget: UpTarget?
 
-    struct UpTarget: Identifiable {
+    struct UpTarget: Identifiable, Hashable {
         var mid: Int64
         var name: String
         var id: Int64 { mid }
