@@ -9,6 +9,7 @@ actor BilibiliService {
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
     private var cachedMixinKey: String?
+    private var buvidCookie: String?
     private var mixinKeyFetchedAt: Date?
 
     private init() {}
@@ -47,6 +48,7 @@ actor BilibiliService {
                 duration: Self.parseDuration(item.duration),
                 playCount: item.play?.value,
                 bvid: bvid,
+                authorMid: item.mid?.value.map { Int64($0) },
                 publishedAt: item.pubdate.map { Date(timeIntervalSince1970: TimeInterval($0)) }
             )
         }
@@ -103,6 +105,59 @@ actor BilibiliService {
         }
         return AudioStream(primary: primary, backups: backups, bandwidth: chosen.bandwidth ?? 0,
                            initRange: initRange, indexRange: indexRange)
+    }
+
+    func upProfile(mid: Int64) async throws -> UpProfile {
+        let infoURL = try await signedURL(path: "/x/space/wbi/acc/info", params: ["mid": String(mid)])
+        let info: AccInfoResponse = try await get(infoURL, referer: "https://space.bilibili.com/\(mid)")
+        guard info.code == 0, let data = info.data else {
+            throw AppError.message("获取博主资料失败：\(info.message ?? "code \(info.code)")")
+        }
+        var components = URLComponents(string: "https://api.bilibili.com/x/relation/stat")!
+        components.queryItems = [URLQueryItem(name: "vmid", value: String(mid))]
+        let stat: RelationStatResponse = try await get(components.url!, referer: "https://space.bilibili.com/\(mid)")
+        return UpProfile(mid: mid,
+                         name: data.name ?? "未知UP主",
+                         faceURL: data.face,
+                         sign: data.sign,
+                         follower: stat.data?.follower ?? 0,
+                         following: stat.data?.following ?? 0)
+    }
+
+    func upVideos(mid: Int64, page: Int = 1, order: UpVideoOrder = .pubdate) async throws -> SearchPage {
+        let params: [String: String] = [
+            "mid": String(mid),
+            "pn": String(page),
+            "ps": "30",
+            "order": order.rawValue
+        ]
+        let url = try await signedURL(path: "/x/space/wbi/arc/search", params: params)
+        let response: ArcSearchResponse = try await get(url, referer: "https://space.bilibili.com/\(mid)/video")
+        guard response.code == 0, let data = response.data else {
+            throw AppError.message("获取投稿列表失败：\(response.message ?? "code \(response.code)")")
+        }
+        let tracks = (data.list?.vlist ?? []).compactMap { item -> Track? in
+            guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
+            var pic = item.pic ?? ""
+            if pic.hasPrefix("//") { pic = "https:" + pic }
+            if pic.hasPrefix("http://") { pic = "https://" + pic.dropFirst(7) }
+            return Track(
+                id: "bili-\(bvid)",
+                source: .bilibili,
+                title: Self.stripHTML(item.title ?? "无标题"),
+                author: item.author ?? "未知UP主",
+                coverURL: pic.isEmpty ? nil : pic,
+                duration: Self.parseDuration(item.length),
+                playCount: item.play?.value,
+                bvid: bvid,
+                authorMid: mid,
+                publishedAt: item.created.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            )
+        }
+        let total = data.page?.count ?? tracks.count
+        let pageSize = data.page?.ps ?? 30
+        return SearchPage(tracks: tracks, page: page,
+                          hasMore: page * pageSize < total && !tracks.isEmpty)
     }
 
     // MARK: - WBI signing
@@ -166,10 +221,30 @@ actor BilibiliService {
 
     // MARK: - HTTP
 
+    /// Some space APIs reject requests without buvid cookies (-352 risk
+    /// control); fetch and cache them once from the fingerprint endpoint.
+    private func ensureBuvid() async {
+        guard buvidCookie == nil else { return }
+        var request = URLRequest(url: URL(string: "https://api.bilibili.com/x/frontend/finger/spi")!)
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.timeoutInterval = 10
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let spi = try? JSONDecoder().decode(SpiResponse.self, from: data),
+              let b3 = spi.data?.b3 else { return }
+        var cookie = "buvid3=\(b3)"
+        if let b4 = spi.data?.b4 { cookie += "; buvid4=\(b4)" }
+        buvidCookie = cookie
+    }
+
     private func get<T: Decodable>(_ url: URL, referer: String) async throws -> T {
+        await ensureBuvid()
         var request = URLRequest(url: url)
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(referer, forHTTPHeaderField: "Referer")
+        if let buvidCookie {
+            request.setValue(buvidCookie, forHTTPHeaderField: "Cookie")
+        }
         request.timeoutInterval = 20
         let (data, response) = try await URLSession.shared.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
@@ -266,6 +341,7 @@ private struct SearchResponse: Decodable {
         var play: FlexibleInt?
         var favorites: FlexibleInt?
         var pubdate: Int?
+        var mid: FlexibleInt?
     }
 }
 
@@ -310,5 +386,64 @@ private struct PlayURLResponse: Decodable {
                 case indexRange
             }
         }
+    }
+}
+
+private struct SpiResponse: Decodable {
+    var data: SpiData?
+    struct SpiData: Decodable {
+        var b3: String?
+        var b4: String?
+        enum CodingKeys: String, CodingKey {
+            case b3 = "b_3"
+            case b4 = "b_4"
+        }
+    }
+}
+
+private struct AccInfoResponse: Decodable {
+    var code: Int
+    var message: String?
+    var data: AccData?
+    struct AccData: Decodable {
+        var name: String?
+        var face: String?
+        var sign: String?
+    }
+}
+
+private struct RelationStatResponse: Decodable {
+    var code: Int
+    var data: StatData?
+    struct StatData: Decodable {
+        var following: Int?
+        var follower: Int?
+    }
+}
+
+private struct ArcSearchResponse: Decodable {
+    var code: Int
+    var message: String?
+    var data: ArcData?
+    struct ArcData: Decodable {
+        var list: ArcList?
+        var page: ArcPage?
+    }
+    struct ArcList: Decodable {
+        var vlist: [ArcItem]?
+    }
+    struct ArcPage: Decodable {
+        var pn: Int?
+        var ps: Int?
+        var count: Int?
+    }
+    struct ArcItem: Decodable {
+        var bvid: String?
+        var title: String?
+        var author: String?
+        var pic: String?
+        var length: String?
+        var play: FlexibleInt?
+        var created: Int?
     }
 }

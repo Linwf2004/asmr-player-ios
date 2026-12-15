@@ -63,6 +63,13 @@ struct TrackListView: View {
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @State private var upTarget: UpTarget?
+
+    struct UpTarget: Identifiable {
+        var mid: Int64
+        var name: String
+        var id: Int64 { mid }
+    }
 
     var body: some View {
         List {
@@ -72,6 +79,21 @@ struct TrackListView: View {
                     .onTapGesture {
                         library.addHistory(track)
                         player.play(track: track, in: tracks)
+                    }
+                    .contextMenu {
+                        if let mid = track.authorMid {
+                            Button {
+                                upTarget = UpTarget(mid: mid, name: track.author)
+                            } label: {
+                                Label("查看博主主页", systemImage: "person.crop.circle")
+                            }
+                        }
+                        Button {
+                            library.toggleFavorite(track)
+                        } label: {
+                            Label(library.isFavorite(track) ? "取消收藏" : "收藏",
+                                  systemImage: library.isFavorite(track) ? "heart.slash" : "heart")
+                        }
                     }
                     .onAppear {
                         if track.id == tracks.last?.id, hasMore, !isLoadingMore {
@@ -90,6 +112,9 @@ struct TrackListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .navigationDestination(item: $upTarget) { target in
+            UpView(mid: target.mid, initialName: target.name)
+        }
     }
 }
 

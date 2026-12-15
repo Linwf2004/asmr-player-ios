@@ -7,6 +7,7 @@ struct PlayerView: View {
 
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
+    @State private var showUp = false
 
     private let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
     private let sleepOptions = [15, 30, 45, 60, 90]
@@ -73,9 +74,33 @@ struct PlayerView: View {
             Text(player.currentTrack?.title ?? "未在播放")
                 .font(.title3.bold())
                 .multilineTextAlignment(.center)
-            Text(player.currentTrack?.author ?? "")
+            Button {
+                showUp = true
+            } label: {
+                HStack(spacing: 2) {
+                    Text(player.currentTrack?.author ?? "")
+                    if player.currentTrack?.authorMid != nil {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                    }
+                }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(player.currentTrack?.authorMid == nil)
+            .sheet(isPresented: $showUp) {
+                if let track = player.currentTrack, let mid = track.authorMid {
+                    NavigationStack {
+                        UpView(mid: mid, initialName: track.author)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button("关闭") { showUp = false }
+                                }
+                            }
+                    }
+                }
+            }
             if let page = player.currentPage, player.pages.count > 1 {
                 Text("P\(page.page) · \(page.part)")
                     .font(.caption)

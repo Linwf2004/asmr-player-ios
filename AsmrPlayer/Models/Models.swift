@@ -15,6 +15,7 @@ struct Track: Identifiable, Codable, Hashable {
     var duration: Int?          // seconds
     var playCount: Int?
     var bvid: String?           // bilibili
+    var authorMid: Int64?       // bilibili UP主 mid
     var publishedAt: Date?
 
     var cover: URL? {
@@ -53,6 +54,27 @@ struct Track: Identifiable, Codable, Hashable {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }
         return formatDuration(Int(seconds))
     }
+}
+
+struct UpProfile: Identifiable, Codable, Hashable {
+    var mid: Int64
+    var name: String
+    var faceURL: String?
+    var sign: String?
+    var follower: Int
+    var following: Int
+    var id: Int64 { mid }
+    var face: URL? {
+        guard let faceURL, !faceURL.isEmpty else { return nil }
+        return URL(string: faceURL)
+    }
+}
+
+enum UpVideoOrder: String, CaseIterable, Identifiable {
+    case pubdate
+    case click
+    var id: String { rawValue }
+    var displayName: String { self == .pubdate ? "最新发布" : "最多播放" }
 }
 
 struct BiliPage: Identifiable, Codable, Hashable {
