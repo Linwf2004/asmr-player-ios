@@ -15,8 +15,8 @@ struct NowPlayingLiveActivity: Widget {
         ActivityConfiguration(for: NowPlayingAttributes.self) { context in
             // Lock screen / banner presentation.
             VStack(spacing: 10) {
-                HStack(spacing: 12) {
-                    artwork(context.state)
+                HStack(spacing: 14) {
+                    artwork(context.state, size: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(context.state.title)
                             .font(.subheadline.bold())
@@ -38,7 +38,7 @@ struct NowPlayingLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    artwork(context.state)
+                    artwork(context.state, size: 64)
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
@@ -51,7 +51,11 @@ struct NowPlayingLiveActivity: Widget {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    .frame(height: 40, alignment: .leading)
+                    // Fixed height matching the artwork keeps the expanded
+                    // island from resizing between states; leading padding
+                    // shifts the title right to give the cover more room.
+                    .frame(height: 64, alignment: .leading)
+                    .padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
@@ -76,23 +80,24 @@ struct NowPlayingLiveActivity: Widget {
     }
 
     @ViewBuilder
-    private func artwork(_ state: NowPlayingAttributes.ContentState) -> some View {
+    private func artwork(_ state: NowPlayingAttributes.ContentState, size: CGFloat) -> some View {
         if let data = state.coverData, let image = UIImage(data: data) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
         } else {
             ZStack {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: size * 0.22)
                     .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.20, blue: 0.55),
                                                   Color(red: 0.45, green: 0.35, blue: 0.85)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                 Image(systemName: "headphones")
+                    .font(.system(size: size * 0.42))
                     .foregroundStyle(.white)
             }
-            .frame(width: 48, height: 48)
+            .frame(width: size, height: size)
         }
     }
 

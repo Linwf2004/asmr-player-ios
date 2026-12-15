@@ -446,7 +446,7 @@ final class AudioPlayerManager: ObservableObject {
     /// of discarding the cover outright.
     private static func thumbnailData(_ image: UIImage) -> Data? {
         let attempts: [(side: CGFloat, quality: CGFloat)] = [
-            (72, 0.5), (64, 0.45), (56, 0.4), (48, 0.35),
+            (96, 0.5), (84, 0.45), (72, 0.5), (64, 0.45), (56, 0.4), (48, 0.35),
             (40, 0.3), (32, 0.25), (28, 0.18), (24, 0.12),
             (20, 0.1), (16, 0.08)
         ]
