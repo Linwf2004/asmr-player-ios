@@ -2,7 +2,9 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var player: AudioPlayerManager
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showPlayer = false
+    @State private var wasBackgrounded = false
 
     var body: some View {
         Group {
@@ -32,6 +34,25 @@ struct ContentView: View {
             }
         }
         .background(AppBackground())
+        .onChange(of: scenePhase) { _, phase in
+            // Tapping the Dynamic Island / lock-screen Now Playing just
+            // foregrounds the app; land on the player page like Apple Music.
+            if phase == .background {
+                wasBackgrounded = true
+            } else if phase == .active, wasBackgrounded {
+                wasBackgrounded = false
+                if player.currentTrack != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        showPlayer = true
+                    }
+                }
+            }
+        }
+        .onOpenURL { url in
+            if url.scheme == "jingtingasmr", player.currentTrack != nil {
+                showPlayer = true
+            }
+        }
         .sheet(isPresented: $showPlayer) {
             PlayerView()
         }

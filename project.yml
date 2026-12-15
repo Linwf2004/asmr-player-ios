@@ -29,6 +29,10 @@ targets:
           - audio
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.linwf2004.asmrplayer
+            CFBundleURLSchemes:
+              - jingtingasmr
         UILaunchStoryboardName: LaunchScreen
         UIRequiresFullScreen: true
     settings:
