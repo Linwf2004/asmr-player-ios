@@ -22,11 +22,11 @@ actor BilibiliService {
         var hasMore: Bool
     }
 
-    func search(keyword: String, page: Int = 1, pageSize: Int = 20) async throws -> SearchPage {
+    func search(keyword: String, page: Int = 1, pageSize: Int = 20, order: String = "click") async throws -> SearchPage {
         let params: [String: String] = [
             "search_type": "video",
             "keyword": keyword,
-            "order": "click",
+            "order": order,
             "page": String(page),
             "page_size": String(pageSize)
         ]

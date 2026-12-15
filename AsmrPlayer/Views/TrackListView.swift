@@ -59,6 +59,7 @@ struct TrackListView: View {
     let tracks: [Track]
     var isLoadingMore: Bool = false
     var hasMore: Bool = false
+    var onRefresh: (() async -> Void)?
     var onLoadMore: (() -> Void)?
 
     @EnvironmentObject private var player: AudioPlayerManager
@@ -72,6 +73,21 @@ struct TrackListView: View {
     }
 
     var body: some View {
+        Group {
+            if let onRefresh {
+                // refreshable must sit on the scroll view itself; on an
+                // outer container pull-to-refresh never triggers.
+                list.refreshable { await onRefresh() }
+            } else {
+                list
+            }
+        }
+        .navigationDestination(item: $upTarget) { target in
+            UpView(mid: target.mid, initialName: target.name)
+        }
+    }
+
+    private var list: some View {
         List {
             ForEach(tracks) { track in
                 TrackRowView(track: track, isCurrent: player.currentTrack?.id == track.id)
@@ -112,9 +128,6 @@ struct TrackListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .navigationDestination(item: $upTarget) { target in
-            UpView(mid: target.mid, initialName: target.name)
-        }
     }
 }
 

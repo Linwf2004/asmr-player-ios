@@ -44,7 +44,8 @@ struct UpView: View {
             } else {
                 TrackListView(tracks: tracks,
                               isLoadingMore: isLoadingMore,
-                              hasMore: hasMore) {
+                              hasMore: hasMore,
+                              onRefresh: { await reloadVideos() }) {
                     Task { await loadMore() }
                 }
             }
@@ -153,13 +154,16 @@ struct UpView: View {
         defer { isLoading = false }
         do {
             let videos = try await BilibiliService.shared.upVideos(mid: mid, page: 1, order: order, authorName: initialName)
+            guard !videos.tracks.isEmpty || tracks.isEmpty else { return }
             tracks = videos.tracks
             page = 1
             hasMore = videos.hasMore
             errorMessage = nil
         } catch is CancellationError {
         } catch {
-            errorMessage = error.localizedDescription
+            if tracks.isEmpty {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 

@@ -24,6 +24,11 @@ struct HomeView: View {
     @State private var isLoading = false
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
+    // Pull-to-refresh rotates the Bilibili sort order so each refresh
+    // visibly returns a different batch instead of the same page 1.
+    private let refreshOrders = ["click", "pubdate", "totalrank", "dm", "stow"]
+    @State private var orderIndex = 0
+    private var currentOrder: String { refreshOrders[orderIndex % refreshOrders.count] }
 
     var body: some View {
         NavigationStack {
@@ -33,6 +38,7 @@ struct HomeView: View {
                         ForEach(categories, id: \.keyword) { category in
                             Button(category.name) {
                                 selected = category.keyword
+                                orderIndex = 0
                                 Task { await load(keyword: category.keyword) }
                             }
                             .buttonStyle(.bordered)
@@ -64,7 +70,8 @@ struct HomeView: View {
                 } else {
                     TrackListView(tracks: tracks,
                                   isLoadingMore: isLoadingMore,
-                                  hasMore: hasMore) {
+                                  hasMore: hasMore,
+                                  onRefresh: { await refresh() }) {
                         Task { await loadMore() }
                     }
                 }
@@ -76,17 +83,21 @@ struct HomeView: View {
                     await load(keyword: selected)
                 }
             }
-            .refreshable {
-                await load(keyword: selected)
-            }
         }
+    }
+
+    private func refresh() async {
+        orderIndex += 1
+        await load(keyword: selected)
     }
 
     private func load(keyword: String) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            let result = try await BilibiliService.shared.search(keyword: keyword, page: 1)
+            let result = try await BilibiliService.shared.search(keyword: keyword, page: 1, order: currentOrder)
+            // A failed/empty refresh must not wipe the list already shown.
+            guard !result.tracks.isEmpty || tracks.isEmpty else { return }
             tracks = result.tracks
             page = 1
             hasMore = result.hasMore
@@ -104,7 +115,7 @@ struct HomeView: View {
         guard hasMore, !isLoadingMore else { return }
         isLoadingMore = true
         do {
-            let result = try await BilibiliService.shared.search(keyword: selected, page: page + 1)
+            let result = try await BilibiliService.shared.search(keyword: selected, page: page + 1, order: currentOrder)
             let existing = Set(tracks.map { $0.id })
             tracks.append(contentsOf: result.tracks.filter { !existing.contains($0.id) })
             page += 1

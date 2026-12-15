@@ -10,6 +10,9 @@ struct SearchView: View {
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
     @State private var hasSearched = false
+    private let refreshOrders = ["click", "pubdate", "totalrank", "dm", "stow"]
+    @State private var orderIndex = 0
+    private var currentOrder: String { refreshOrders[orderIndex % refreshOrders.count] }
 
     var body: some View {
         NavigationStack {
@@ -32,7 +35,8 @@ struct SearchView: View {
                 } else {
                     TrackListView(tracks: tracks,
                                   isLoadingMore: isLoadingMore,
-                                  hasMore: hasMore) {
+                                  hasMore: hasMore,
+                                  onRefresh: { await refresh() }) {
                         Task { await loadMore() }
                     }
                 }
@@ -51,13 +55,15 @@ struct SearchView: View {
         guard !query.isEmpty else { return }
         submittedKeyword = query
         hasSearched = true
+        orderIndex = 0
         isLoading = true
         errorMessage = nil
         do {
-            let result = try await BilibiliService.shared.search(keyword: query, page: 1)
+            let result = try await BilibiliService.shared.search(keyword: query, page: 1, order: currentOrder)
             tracks = result.tracks
             page = 1
             hasMore = result.hasMore
+        } catch is CancellationError {
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             tracks = []
@@ -65,11 +71,26 @@ struct SearchView: View {
         isLoading = false
     }
 
+    private func refresh() async {
+        guard !submittedKeyword.isEmpty else { return }
+        orderIndex += 1
+        do {
+            let result = try await BilibiliService.shared.search(keyword: submittedKeyword, page: 1, order: currentOrder)
+            guard !result.tracks.isEmpty else { return }
+            tracks = result.tracks
+            page = 1
+            hasMore = result.hasMore
+            errorMessage = nil
+        } catch {
+            // Keep the current results on refresh failure.
+        }
+    }
+
     private func loadMore() async {
         guard hasMore, !isLoadingMore, !submittedKeyword.isEmpty else { return }
         isLoadingMore = true
         do {
-            let result = try await BilibiliService.shared.search(keyword: submittedKeyword, page: page + 1)
+            let result = try await BilibiliService.shared.search(keyword: submittedKeyword, page: page + 1, order: currentOrder)
             let existing = Set(tracks.map { $0.id })
             tracks.append(contentsOf: result.tracks.filter { !existing.contains($0.id) })
             page += 1
