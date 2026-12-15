@@ -139,13 +139,15 @@ struct PlayerView: View {
     }
 
     private var optionsBlock: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button {
                 player.repeatMode = player.repeatMode.next
             } label: {
                 Label(player.repeatMode.displayName,
                       systemImage: player.repeatMode == .one ? "repeat.1" : "repeat")
                     .font(.caption)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
             .tint(player.repeatMode == .off ? .gray : Color(red: 0.62, green: 0.55, blue: 0.95))
@@ -153,7 +155,9 @@ struct PlayerView: View {
             Button {
                 player.shuffle.toggle()
             } label: {
-                Label("随机", systemImage: "shuffle").font(.caption)
+                Label("随机", systemImage: "shuffle").font(.caption).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
             .tint(player.shuffle ? Color(red: 0.62, green: 0.55, blue: 0.95) : .gray)
@@ -171,7 +175,9 @@ struct PlayerView: View {
                     }
                 }
             } label: {
-                Label(rateText(player.rate), systemImage: "speedometer").font(.caption)
+                Label(rateText(player.rate), systemImage: "speedometer").font(.caption).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
 
@@ -183,7 +189,9 @@ struct PlayerView: View {
                     }
                 }
             } label: {
-                Label(sleepLabel, systemImage: "timer").font(.caption)
+                Label(sleepLabel, systemImage: "timer").font(.caption).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
             .tint(player.sleepRemaining == nil ? .gray : Color(red: 0.62, green: 0.55, blue: 0.95))

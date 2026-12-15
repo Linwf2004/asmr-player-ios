@@ -31,6 +31,9 @@ final class AudioPlayerManager: ObservableObject {
     private var artworkCache: [String: MPMediaItemArtwork] = [:]
     private var triedBackups: [URL] = []
     private var pendingBackups: [URL] = []
+    private var currentStream: BilibiliService.AudioStream?
+    private var hlsLoader: DashHLSLoader?
+    private var statusObserver: NSKeyValueObservation?
 
     init() {
         configureAudioSession()
@@ -69,6 +72,7 @@ final class AudioPlayerManager: ObservableObject {
             player.pause()
             isPlaying = false
         } else {
+            activateAudioSession()
             player.play()
             player.rate = rate
             isPlaying = true
@@ -194,9 +198,10 @@ final class AudioPlayerManager: ObservableObject {
             if page.duration > 0 { duration = Double(page.duration) }
             let quality = AudioQuality(rawValue: UserDefaults.standard.string(forKey: "audioQuality") ?? "") ?? .highest
             let stream = try await BilibiliService.shared.audioStream(bvid: bvid, cid: page.cid, quality: quality)
+            currentStream = stream
             pendingBackups = stream.backups
             triedBackups = []
-            startPlaying(url: stream.primary, track: track)
+            try await startPlaying(url: stream.primary, track: track)
         } catch {
             isLoading = false
             isPlaying = false
@@ -205,24 +210,43 @@ final class AudioPlayerManager: ObservableObject {
         updateNowPlaying()
     }
 
-    private func startPlaying(url: URL, track: Track) {
+    private func startPlaying(url: URL, track: Track) async throws {
+        guard let stream = currentStream else { throw AppError.message("音频流未就绪") }
         let headers = [
             "Referer": "https://www.bilibili.com/",
             "User-Agent": BilibiliService.userAgent
         ]
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        // Bilibili DASH audio is a fragmented MP4 that AVPlayer cannot play
+        // progressively; convert it to HLS via the sidx index instead.
+        let loader = DashHLSLoader(remoteURL: url, headers: headers,
+                                   initRange: stream.initRange, indexRange: stream.indexRange)
+        let asset = try await loader.makeAsset()
+        hlsLoader = loader
         let item = AVPlayerItem(asset: asset)
         observe(item: item)
+        activateAudioSession()
         player.replaceCurrentItem(with: item)
         player.play()
         player.rate = rate
         isPlaying = true
-        isLoading = false
         updateNowPlaying()
         loadArtwork(for: track)
     }
 
     private func observe(item: AVPlayerItem) {
+        statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            Task { @MainActor in
+                guard let self, self.player.currentItem === item else { return }
+                switch item.status {
+                case .readyToPlay:
+                    self.isLoading = false
+                case .failed:
+                    self.handleItemFailed(reason: item.error?.localizedDescription)
+                default:
+                    break
+                }
+            }
+        }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
         endObserver = NotificationCenter.default.addObserver(
@@ -247,14 +271,18 @@ final class AudioPlayerManager: ObservableObject {
         next(manual: false)
     }
 
-    private func handleItemFailed() {
+    private func handleItemFailed(reason: String? = nil) {
         guard let track = currentTrack else { return }
         if let backup = pendingBackups.first(where: { !triedBackups.contains($0) }) {
             triedBackups.append(backup)
-            startPlaying(url: backup, track: track)
+            Task {
+                do { try await startPlaying(url: backup, track: track) }
+                catch { handleItemFailed(reason: error.localizedDescription) }
+            }
         } else {
             isPlaying = false
-            errorMessage = "播放失败，音频流可能已过期，重新点一次试试"
+            isLoading = false
+            errorMessage = "播放失败" + (reason.map { "：\($0)" } ?? "，音频流可能已过期，重新点一次试试")
             updateNowPlaying()
         }
     }
@@ -262,6 +290,10 @@ final class AudioPlayerManager: ObservableObject {
     // MARK: - Audio session / Now Playing / remote
 
     private func configureAudioSession() {
+        activateAudioSession()
+    }
+
+    private func activateAudioSession() {
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
             try AVAudioSession.sharedInstance().setActive(true)

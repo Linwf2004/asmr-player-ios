@@ -70,6 +70,8 @@ actor BilibiliService {
         var primary: URL
         var backups: [URL]
         var bandwidth: Int
+        var initRange: ClosedRange<Int64>
+        var indexRange: ClosedRange<Int64>
     }
 
     func audioStream(bvid: String, cid: Int64, quality: AudioQuality) async throws -> AudioStream {
@@ -90,7 +92,12 @@ actor BilibiliService {
             throw AppError.message("音频流地址无效")
         }
         let backups = (chosen.backupUrl ?? []).compactMap { URL(string: $0) }
-        return AudioStream(primary: primary, backups: backups, bandwidth: chosen.bandwidth ?? 0)
+        guard let initRange = Self.parseRange(chosen.segmentBase?.initialization),
+              let indexRange = Self.parseRange(chosen.segmentBase?.indexRange) else {
+            throw AppError.message("音频流缺少分片索引")
+        }
+        return AudioStream(primary: primary, backups: backups, bandwidth: chosen.bandwidth ?? 0,
+                           initRange: initRange, indexRange: indexRange)
     }
 
     // MARK: - WBI signing
@@ -181,6 +188,13 @@ actor BilibiliService {
             .replacingOccurrences(of: "&quot;", with: "\"")
             .replacingOccurrences(of: "&#39;", with: "'")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func parseRange(_ text: String?) -> ClosedRange<Int64>? {
+        guard let text else { return nil }
+        let parts = text.split(separator: "-").compactMap { Int64($0) }
+        guard parts.count == 2, parts[1] >= parts[0] else { return nil }
+        return parts[0]...parts[1]
     }
 
     static func parseDuration(_ text: String?) -> Int? {
@@ -278,5 +292,18 @@ private struct PlayURLResponse: Decodable {
         var mimeType: String?
         var baseUrl: String
         var backupUrl: [String]?
+        var segmentBase: SegmentBase?
+        enum CodingKeys: String, CodingKey {
+            case id, bandwidth, mimeType, baseUrl, backupUrl
+            case segmentBase = "SegmentBase"
+        }
+        struct SegmentBase: Decodable {
+            var initialization: String?
+            var indexRange: String?
+            enum CodingKeys: String, CodingKey {
+                case initialization = "Initialization"
+                case indexRange
+            }
+        }
     }
 }
