@@ -9,6 +9,14 @@ struct AsmrPlayerApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .onAppear {
+                    player.isFavoriteProvider = { [weak library] track in
+                        library?.isFavorite(track) ?? false
+                    }
+                    player.onToggleFavorite = { [weak library] track in
+                        library?.toggleFavorite(track)
+                    }
+                }
                 .environmentObject(player)
                 .environmentObject(library)
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)

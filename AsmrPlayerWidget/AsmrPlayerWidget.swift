@@ -103,6 +103,12 @@ struct NowPlayingLiveActivity: Widget {
                     .font(.title3)
             }
             .buttonStyle(.plain)
+            Button(intent: ToggleFavoriteIntent()) {
+                Image(systemName: state.isFavorite ? "heart.fill" : "heart")
+                    .font(.title3)
+                    .foregroundStyle(state.isFavorite ? .pink : .primary)
+            }
+            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
         .foregroundStyle(.primary)

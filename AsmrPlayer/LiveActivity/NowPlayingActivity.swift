@@ -12,6 +12,7 @@ struct NowPlayingAttributes: ActivityAttributes {
         var elapsed: Double
         var duration: Double
         var updatedAt: Date
+        var isFavorite: Bool
     }
 }
 
@@ -19,6 +20,7 @@ extension Notification.Name {
     static let asmrTogglePlayback = Notification.Name("asmr.togglePlayback")
     static let asmrNextTrack = Notification.Name("asmr.nextTrack")
     static let asmrPreviousTrack = Notification.Name("asmr.previousTrack")
+    static let asmrToggleFavorite = Notification.Name("asmr.toggleFavorite")
 }
 
 /// Interactive Live Activity buttons run this intent in the app process.
@@ -45,6 +47,15 @@ struct PreviousTrackIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         NotificationCenter.default.post(name: .asmrPreviousTrack, object: nil)
+        return .result()
+    }
+}
+
+struct ToggleFavoriteIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "收藏"
+
+    func perform() async throws -> some IntentResult {
+        NotificationCenter.default.post(name: .asmrToggleFavorite, object: nil)
         return .result()
     }
 }

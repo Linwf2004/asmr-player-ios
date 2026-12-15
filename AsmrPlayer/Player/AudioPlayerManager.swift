@@ -37,6 +37,8 @@ final class AudioPlayerManager: ObservableObject {
     private var statusObserver: NSKeyValueObservation?
     private var liveActivity: Activity<NowPlayingAttributes>?
     private var intentObservers: [NSObjectProtocol] = []
+    var isFavoriteProvider: ((Track) -> Bool)?
+    var onToggleFavorite: ((Track) -> Void)?
 
     init() {
         configureAudioSession()
@@ -52,6 +54,14 @@ final class AudioPlayerManager: ObservableObject {
         intentObservers.append(NotificationCenter.default.addObserver(
             forName: .asmrPreviousTrack, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.previous() }
+        })
+        intentObservers.append(NotificationCenter.default.addObserver(
+            forName: .asmrToggleFavorite, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let track = self.currentTrack else { return }
+                self.onToggleFavorite?(track)
+                self.updateNowPlaying()
+            }
         })
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
@@ -382,7 +392,8 @@ final class AudioPlayerManager: ObservableObject {
             isPlaying: isPlaying,
             elapsed: currentTime,
             duration: duration > 0 ? duration : Double(track.duration ?? 0),
-            updatedAt: Date()
+            updatedAt: Date(),
+            isFavorite: isFavoriteProvider?(track) ?? false
         )
         let content = ActivityContent(state: state, staleDate: nil)
         if let liveActivity {
