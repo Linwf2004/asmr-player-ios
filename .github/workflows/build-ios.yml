@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
+
 jobs:
   build:
     runs-on: macos-15
@@ -52,3 +56,14 @@ jobs:
         with:
           name: AsmrPlayer-unsigned-ipa
           path: AsmrPlayer-unsigned.ipa
+
+      - name: Publish IPA to Release (direct .ipa download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" AsmrPlayer-unsigned.ipa \
+            --title "静听 ASMR build ${{ github.run_number }}" \
+            --notes "Unsigned IPA, commit ${{ github.sha }}" \
+            --target "${{ github.sha }}" || \
+          gh release upload "$TAG" AsmrPlayer-unsigned.ipa --clobber
