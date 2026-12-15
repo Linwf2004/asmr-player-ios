@@ -101,6 +101,15 @@ struct PlayerView: View {
                     }
                 }
             }
+            if player.isPreview {
+                Text("充电·试听片段")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Color.orange.opacity(0.18))
+                    .foregroundStyle(.orange)
+                    .clipShape(Capsule())
+            }
             if let page = player.currentPage, player.pages.count > 1 {
                 Text("P\(page.page) · \(page.part)")
                     .font(.caption)

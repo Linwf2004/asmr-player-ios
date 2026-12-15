@@ -97,8 +97,15 @@ actor BilibiliService {
         var primary: URL
         var backups: [URL]
         var bandwidth: Int
-        var initRange: ClosedRange<Int64>
-        var indexRange: ClosedRange<Int64>
+        // DASH streams carry segment ranges for the HLS converter; direct
+        // (durl) streams — how 充电 preview segments are often delivered —
+        // have neither and are played as plain progressive files.
+        var initRange: ClosedRange<Int64>?
+        var indexRange: ClosedRange<Int64>?
+        // Actual playable seconds when the API reports it (durl segment
+        // lengths). For 充电 previews this is the preview length, NOT the
+        // full video length playurl's timelength claims.
+        var actualDuration: Double?
     }
 
     func audioStream(bvid: String, cid: Int64, quality: AudioQuality) async throws -> AudioStream {
@@ -110,8 +117,22 @@ actor BilibiliService {
         ]
         let url = try await signedURL(path: "/x/player/wbi/playurl", params: params)
         let response: PlayURLResponse = try await get(url, referer: "https://www.bilibili.com/video/\(bvid)")
-        guard response.code == 0, let audios = response.data?.dash?.audio, !audios.isEmpty else {
+        guard response.code == 0, let data = response.data else {
             throw AppError.message("获取音频流失败：\(response.message ?? "code \(response.code)")")
+        }
+        // 充电-exclusive videos without payment return no DASH; playurl
+        // instead hands out the official preview as durl segment(s).
+        // Play exactly that preview — never anything beyond it.
+        guard let audios = data.dash?.audio, !audios.isEmpty else {
+            if let durl = data.durl, let first = durl.first,
+               let primary = URL(string: first.url) {
+                let backups = (first.backupUrl ?? []).compactMap { URL(string: $0) }
+                let previewSeconds = durl.reduce(0.0) { $0 + Double($1.length ?? 0) / 1000 }
+                return AudioStream(primary: primary, backups: backups, bandwidth: 0,
+                                   initRange: nil, indexRange: nil,
+                                   actualDuration: previewSeconds > 0 ? previewSeconds : nil)
+            }
+            throw AppError.message("暂无可播放的音频流")
         }
         let sorted = audios.sorted { ($0.bandwidth ?? 0) > ($1.bandwidth ?? 0) }
         let chosen = quality == .highest ? sorted.first! : sorted.last!
@@ -129,7 +150,7 @@ actor BilibiliService {
             throw AppError.message("音频流缺少分片索引")
         }
         return AudioStream(primary: primary, backups: backups, bandwidth: chosen.bandwidth ?? 0,
-                           initRange: initRange, indexRange: indexRange)
+                           initRange: initRange, indexRange: indexRange, actualDuration: nil)
     }
 
     func upProfile(mid: Int64) async throws -> UpProfile {
@@ -435,6 +456,16 @@ private struct PlayURLResponse: Decodable {
     var data: PlayData?
     struct PlayData: Decodable {
         var dash: Dash?
+        var durl: [Durl]?
+    }
+    struct Durl: Decodable {
+        var length: Int?    // milliseconds
+        var url: String
+        var backupUrl: [String]?
+        enum CodingKeys: String, CodingKey {
+            case length, url
+            case backupUrl = "backup_url"
+        }
     }
     struct Dash: Decodable {
         var audio: [Audio]?

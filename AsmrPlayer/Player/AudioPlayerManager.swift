@@ -21,6 +21,9 @@ final class AudioPlayerManager: ObservableObject {
     @Published private(set) var currentPage: BiliPage?
     @Published private(set) var sleepRemaining: TimeInterval?
     @Published var errorMessage: String?
+    /// Current track is a 充电 video playing its official preview segment;
+    /// `duration` then reflects the preview length, not the full video.
+    @Published private(set) var isPreview = false
 
     private let player = AVPlayer()
     private var currentIndex: Int = -1
@@ -39,6 +42,8 @@ final class AudioPlayerManager: ObservableObject {
     private var activityUpdateTask: Task<Void, Never>?
     private var coverDataCache: [String: Data] = [:]
     private var artworkLoading: Set<String> = []
+    private var previewSkipCount = 0
+    private var pendingNotice: String?
     private var intentObservers: [NSObjectProtocol] = []
     var isFavoriteProvider: ((Track) -> Bool)?
     var onToggleFavorite: ((Track) -> Void)?
@@ -98,10 +103,7 @@ final class AudioPlayerManager: ObservableObject {
     // MARK: - Playback control
 
     func play(track: Track, in list: [Track]) {
-        if track.isPaid {
-            errorMessage = "充电专属视频，无法播放"
-            return
-        }
+        // 充电 tracks play their official preview segment.
         let biliQueue = list.filter { $0.source == .bilibili }
         queue = biliQueue.isEmpty ? [track] : biliQueue
         currentIndex = queue.firstIndex(where: { $0.id == track.id }) ?? 0
@@ -136,13 +138,7 @@ final class AudioPlayerManager: ObservableObject {
         }
         var nextIndex: Int
         if shuffle, queue.count > 1 {
-            // Random among playable (non-charge) tracks only.
-            let candidates = queue.indices.filter { $0 != currentIndex && !queue[$0].isPaid }
-            guard let picked = candidates.randomElement() else {
-                errorMessage = "队列里剩下的都是充电专属视频，无法播放"
-                return
-            }
-            nextIndex = picked
+            repeat { nextIndex = Int.random(in: queue.indices) } while nextIndex == currentIndex
         } else {
             nextIndex = currentIndex + 1
             if nextIndex >= queue.count {
@@ -153,27 +149,6 @@ final class AudioPlayerManager: ObservableObject {
                     return
                 }
                 nextIndex = 0
-            }
-            // Skip known 充电 tracks so auto-advance never stalls on one.
-            var scanned = 0
-            while queue[nextIndex].isPaid, scanned < queue.count {
-                scanned += 1
-                nextIndex += 1
-                if nextIndex >= queue.count {
-                    if repeatMode == .off, !manual {
-                        player.pause()
-                        isPlaying = false
-                        updateNowPlaying()
-                        return
-                    }
-                    nextIndex = 0
-                }
-            }
-            if queue[nextIndex].isPaid {
-                errorMessage = "队列里剩下的都是充电专属视频，无法播放"
-                isPlaying = false
-                updateNowPlaying()
-                return
             }
         }
         currentIndex = nextIndex
@@ -186,26 +161,21 @@ final class AudioPlayerManager: ObservableObject {
             seek(to: 0)
             return
         }
-        var prevIndex = (currentIndex - 1 + queue.count) % queue.count
-        var scanned = 0
-        while queue[prevIndex].isPaid, scanned < queue.count {
-            scanned += 1
-            prevIndex = (prevIndex - 1 + queue.count) % queue.count
-        }
-        if queue[prevIndex].isPaid {
-            errorMessage = "队列里剩下的都是充电专属视频，无法播放"
-            return
-        }
-        currentIndex = prevIndex
+        currentIndex = (currentIndex - 1 + queue.count) % queue.count
         Task { await loadCurrent(page: nil) }
     }
 
     func seek(to seconds: Double) {
-        let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+        // Clamp to the actually-playable duration — for a 充电 preview
+        // that is the preview length, not the full video length, so
+        // scrubbing can never land in the locked region.
+        let upper = duration > 0 ? max(duration - 0.5, 0) : seconds
+        let clamped = min(max(0, seconds), upper)
+        let target = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: target) { [weak self] _ in
             Task { @MainActor in self?.updateNowPlaying() }
         }
-        currentTime = max(0, seconds)
+        currentTime = clamped
     }
 
     func setRate(_ newRate: Float) {
@@ -266,26 +236,15 @@ final class AudioPlayerManager: ObservableObject {
         isLoading = true
         loadArtwork(for: track)
         updateNowPlaying()
-        errorMessage = notice
-        // 充电 backstop: list APIs flag most paid videos, but any that slip
-        // through are caught here via the view API before fetching streams.
-        // Identify, mark, prompt, and skip to the next playable track —
-        // never try to bypass the payment lock.
-        if requestedPage == nil,
-           track.isPaid || await BilibiliService.shared.isChargeLocked(bvid: bvid) {
-            queue[currentIndex].isCharge = true
-            isLoading = false
-            isPlaying = false
-            if let nextPlayable = (1...queue.count)
-                .map({ (currentIndex + $0) % queue.count })
-                .first(where: { !queue[$0].isPaid }) {
-                currentIndex = nextPlayable
-                await loadCurrent(page: nil, notice: "已跳过充电专属视频，无法播放")
-            } else {
-                errorMessage = "充电专属视频，无法播放"
-                updateNowPlaying()
-            }
-            return
+        errorMessage = notice ?? pendingNotice
+        pendingNotice = nil
+        // 充电 videos play their official preview segment. List APIs flag
+        // most of them; the view API catches the rest so the UI can mark
+        // preview mode and use the preview length as the duration.
+        if requestedPage == nil {
+            isPreview = track.isPaid
+                || await BilibiliService.shared.isChargeLocked(bvid: bvid)
+            if isPreview { queue[currentIndex].isCharge = true }
         }
         currentTime = 0
         duration = Double(track.duration ?? 0)
@@ -305,11 +264,29 @@ final class AudioPlayerManager: ObservableObject {
             currentStream = stream
             pendingBackups = stream.backups
             triedBackups = []
+            // Preview streams report their real length; never show the
+            // full video length for a 充电 preview.
+            if isPreview, let actual = stream.actualDuration, actual > 0 {
+                duration = actual
+            }
             try await startPlaying(url: stream.primary, track: track)
+            previewSkipCount = 0
         } catch {
             isLoading = false
             isPlaying = false
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            if isPreview {
+                // No preview stream for this 充电 video: prompt and skip
+                // instead of stalling (bounded so an all-充电 queue ends).
+                previewSkipCount += 1
+                if queue.count > 1, previewSkipCount < queue.count {
+                    currentIndex = (currentIndex + 1) % queue.count
+                    await loadCurrent(page: nil, notice: "该充电视频暂无试听片段，已跳过")
+                    return
+                }
+                errorMessage = "该充电视频暂无试听片段，充电后可听完整版"
+            } else {
+                errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
         }
         updateNowPlaying()
     }
@@ -320,12 +297,26 @@ final class AudioPlayerManager: ObservableObject {
             "Referer": "https://www.bilibili.com/",
             "User-Agent": BilibiliService.userAgent
         ]
-        // Bilibili DASH audio is a fragmented MP4 that AVPlayer cannot play
-        // progressively; convert it to HLS via the sidx index instead.
-        let loader = DashHLSLoader(remoteURL: url, headers: headers,
-                                   initRange: stream.initRange, indexRange: stream.indexRange)
-        let asset = try await loader.makeAsset()
-        hlsLoader = loader
+        let asset: AVURLAsset
+        if let initRange = stream.initRange, let indexRange = stream.indexRange {
+            // Bilibili DASH audio is a fragmented MP4 that AVPlayer cannot
+            // play progressively; convert it to HLS via the sidx index.
+            let loader = DashHLSLoader(remoteURL: url, headers: headers,
+                                       initRange: initRange, indexRange: indexRange)
+            asset = try await loader.makeAsset()
+            hlsLoader = loader
+            // DASH-delivered 充电 preview: segment sum is the real length.
+            if isPreview, loader.totalDuration > 0 {
+                duration = loader.totalDuration
+            }
+        } else {
+            // Direct (durl) stream, e.g. a 充电 preview segment: plain
+            // progressive file, played with Referer/UA headers.
+            hlsLoader = nil
+            asset = AVURLAsset(url: url, options: [
+                "AVURLAssetHTTPHeaderFieldsKey": headers
+            ])
+        }
         let item = AVPlayerItem(asset: asset)
         observe(item: item)
         activateAudioSession()
@@ -365,6 +356,18 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func handleItemEnded() {
+        if isPreview {
+            // Preview finished: say so, then move on (never loop or stall).
+            if repeatMode == .one || queue.count <= 1 {
+                isPlaying = false
+                errorMessage = "试听结束，充电后可听完整版"
+                updateNowPlaying()
+            } else {
+                pendingNotice = "试听结束，充电后可听完整版"
+                next(manual: false)
+            }
+            return
+        }
         // Multi-part: advance to next part first, then next track in queue.
         if let currentPage, let index = pages.firstIndex(where: { $0.cid == currentPage.cid }),
            index + 1 < pages.count, repeatMode != .one {
@@ -382,10 +385,17 @@ final class AudioPlayerManager: ObservableObject {
                 do { try await startPlaying(url: backup, track: track) }
                 catch { handleItemFailed(reason: error.localizedDescription) }
             }
+        } else if isPreview, queue.count > 1, previewSkipCount < queue.count {
+            // Preview stream itself failed: prompt and skip, don't stall.
+            previewSkipCount += 1
+            pendingNotice = "该充电视频暂无试听片段，已跳过"
+            next(manual: false)
         } else {
             isPlaying = false
             isLoading = false
-            errorMessage = "播放失败" + (reason.map { "：\($0)" } ?? "，音频流可能已过期，重新点一次试试")
+            errorMessage = isPreview
+                ? "该充电视频暂无试听片段，充电后可听完整版"
+                : "播放失败" + (reason.map { "：\($0)" } ?? "，音频流可能已过期，重新点一次试试")
             updateNowPlaying()
         }
     }

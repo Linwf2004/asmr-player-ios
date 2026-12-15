@@ -102,11 +102,12 @@ enum RelevanceFilter {
         return true
     }
 
-    /// Filter a batch for recommendation/category display: drop paid
-    /// （充电） videos entirely (they cannot be played) and drop
-    /// positively-unrelated ones.
+    /// Filter a batch for recommendation/category display: drop
+    /// positively-unrelated items. 充电 videos stay (their official
+    /// preview segment is playable) but sort behind free ones.
     static func filterForDiscovery(_ tracks: [Track],
                                    familiarAuthors: Set<Int64> = []) -> [Track] {
-        tracks.filter { !$0.isPaid && isRelevant($0, familiarAuthors: familiarAuthors) }
+        let relevant = tracks.filter { isRelevant($0, familiarAuthors: familiarAuthors) }
+        return relevant.filter { !$0.isPaid } + relevant.filter { $0.isPaid }
     }
 }

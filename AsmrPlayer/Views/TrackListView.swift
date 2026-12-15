@@ -30,7 +30,7 @@ struct TrackRowView: View {
                     .foregroundStyle(isCurrent ? Color(red: 0.62, green: 0.55, blue: 0.95) : .primary)
                 HStack(spacing: 8) {
                     if track.isPaid {
-                        Text("充电")
+                        Text("充电·试听")
                             .font(.caption2.bold())
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -102,12 +102,9 @@ struct TrackListView: View {
                 TrackRowView(track: track, isCurrent: player.currentTrack?.id == track.id)
                     .listRowBackground(Color.clear)
                     .onTapGesture {
-                        if track.isPaid {
-                            player.errorMessage = "充电专属视频，无法播放"
-                        } else {
-                            library.addHistory(track)
-                            player.play(track: track, in: tracks)
-                        }
+                        // 充电 videos play their official preview segment.
+                        library.addHistory(track)
+                        player.play(track: track, in: tracks)
                     }
                     .contextMenu {
                         if let mid = track.authorMid {

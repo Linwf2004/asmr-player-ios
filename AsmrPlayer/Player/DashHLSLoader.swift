@@ -26,6 +26,10 @@ final class DashHLSLoader {
     private let indexRange: ClosedRange<Int64>
 
     private var segments: [Segment] = []
+    /// Sum of segment durations once the index is parsed — for a 充电
+    /// preview delivered as DASH this is the preview length, which is
+    /// shorter than the full video duration the API advertises.
+    private(set) var totalDuration: Double = 0
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "asmr.dash-hls-proxy")
 
@@ -47,6 +51,7 @@ final class DashHLSLoader {
         let indexData = try await fetchRange(start: indexRange.lowerBound, end: indexRange.upperBound)
         segments = try Self.parseSidx(indexData, firstSegmentOffset: indexRange.upperBound + 1)
         guard !segments.isEmpty else { throw AppError.message("音频分片索引为空") }
+        totalDuration = segments.reduce(0) { $0 + $1.duration }
         let port = try await startServer()
         let url = URL(string: "http://127.0.0.1:\(port)/playlist.m3u8")!
         return AVURLAsset(url: url)
