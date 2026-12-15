@@ -38,7 +38,7 @@ struct NowPlayingLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    artwork
+                    artwork(context.state)
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
@@ -51,6 +51,7 @@ struct NowPlayingLiveActivity: Widget {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                    .frame(height: 40, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
@@ -74,16 +75,25 @@ struct NowPlayingLiveActivity: Widget {
         }
     }
 
-    private var artwork: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.20, blue: 0.55),
-                                              Color(red: 0.45, green: 0.35, blue: 0.85)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-            Image(systemName: "headphones")
-                .foregroundStyle(.white)
+    @ViewBuilder
+    private func artwork(_ state: NowPlayingAttributes.ContentState) -> some View {
+        if let data = state.coverData, let image = UIImage(data: data) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.20, blue: 0.55),
+                                                  Color(red: 0.45, green: 0.35, blue: 0.85)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: "headphones")
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 48, height: 48)
         }
-        .frame(width: 48, height: 48)
     }
 
     private func controls(_ state: NowPlayingAttributes.ContentState) -> some View {
@@ -111,11 +121,13 @@ struct NowPlayingLiveActivity: Widget {
             .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
+        .frame(height: 44)
         .foregroundStyle(.primary)
     }
 
     @ViewBuilder
     private func progress(_ state: NowPlayingAttributes.ContentState) -> some View {
+        Group {
         if state.duration > 0 {
             if state.isPlaying {
                 let start = state.updatedAt.addingTimeInterval(-state.elapsed)
@@ -133,5 +145,7 @@ struct NowPlayingLiveActivity: Widget {
                     .tint(Color(red: 0.62, green: 0.55, blue: 0.95))
             }
         }
+        }
+        .frame(height: 6)
     }
 }

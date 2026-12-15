@@ -36,6 +36,8 @@ final class AudioPlayerManager: ObservableObject {
     private var hlsLoader: DashHLSLoader?
     private var statusObserver: NSKeyValueObservation?
     private var liveActivity: Activity<NowPlayingAttributes>?
+    private var activityUpdateTask: Task<Void, Never>?
+    private var coverDataCache: [String: Data] = [:]
     private var intentObservers: [NSObjectProtocol] = []
     var isFavoriteProvider: ((Track) -> Bool)?
     var onToggleFavorite: ((Track) -> Void)?
@@ -207,6 +209,8 @@ final class AudioPlayerManager: ObservableObject {
         guard let bvid = track.bvid else { return }
         currentTrack = track
         isLoading = true
+        loadArtwork(for: track)
+        updateNowPlaying()
         errorMessage = nil
         currentTime = 0
         duration = Double(track.duration ?? 0)
@@ -255,7 +259,6 @@ final class AudioPlayerManager: ObservableObject {
         player.rate = rate
         isPlaying = true
         updateNowPlaying()
-        loadArtwork(for: track)
     }
 
     private func observe(item: AVPlayerItem) {
@@ -393,11 +396,15 @@ final class AudioPlayerManager: ObservableObject {
             elapsed: currentTime,
             duration: duration > 0 ? duration : Double(track.duration ?? 0),
             updatedAt: Date(),
-            isFavorite: isFavoriteProvider?(track) ?? false
+            isFavorite: isFavoriteProvider?(track) ?? false,
+            coverData: coverDataCache[track.id]
         )
         let content = ActivityContent(state: state, staleDate: nil)
         if let liveActivity {
-            Task { await liveActivity.update(content) }
+            // Serialize updates: concurrent update() calls can land out of
+            // order and resurrect the previous track's title.
+            activityUpdateTask?.cancel()
+            activityUpdateTask = Task { await liveActivity.update(content) }
         } else {
             liveActivity = try? Activity.request(
                 attributes: NowPlayingAttributes(),
@@ -413,6 +420,18 @@ final class AudioPlayerManager: ObservableObject {
         Task { await liveActivity.end(nil, dismissalPolicy: .immediate) }
     }
 
+    private static func thumbnailData(_ image: UIImage) -> Data? {
+        let size = CGSize(width: 72, height: 72)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let scaled = renderer.image { _ in
+            let scale = max(size.width / image.size.width, size.height / image.size.height)
+            let w = image.size.width * scale
+            let h = image.size.height * scale
+            image.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+        }
+        return scaled.jpegData(compressionQuality: 0.35)
+    }
+
     private func loadArtwork(for track: Track) {
         guard artworkCache[track.id] == nil, let url = track.cover else { return }
         Task { [weak self] in
@@ -421,6 +440,11 @@ final class AudioPlayerManager: ObservableObject {
             await MainActor.run {
                 guard let self else { return }
                 self.artworkCache[track.id] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                // Live Activity state is capped at 4 KB total, so ship a
+                // tiny JPEG thumbnail of the cover inside the state.
+                if let thumb = Self.thumbnailData(image), thumb.count <= 2800 {
+                    self.coverDataCache[track.id] = thumb
+                }
                 if self.currentTrack?.id == track.id {
                     self.updateNowPlaying()
                 }

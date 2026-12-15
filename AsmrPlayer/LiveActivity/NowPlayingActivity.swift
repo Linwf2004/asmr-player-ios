@@ -13,6 +13,7 @@ struct NowPlayingAttributes: ActivityAttributes {
         var duration: Double
         var updatedAt: Date
         var isFavorite: Bool
+        var coverData: Data?
     }
 }
 
