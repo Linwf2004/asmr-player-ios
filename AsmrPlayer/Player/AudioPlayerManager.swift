@@ -38,6 +38,7 @@ final class AudioPlayerManager: ObservableObject {
     private var liveActivity: Activity<NowPlayingAttributes>?
     private var activityUpdateTask: Task<Void, Never>?
     private var coverDataCache: [String: Data] = [:]
+    private var artworkLoading: Set<String> = []
     private var intentObservers: [NSObjectProtocol] = []
     var isFavoriteProvider: ((Track) -> Bool)?
     var onToggleFavorite: ((Track) -> Void)?
@@ -439,29 +440,57 @@ final class AudioPlayerManager: ObservableObject {
         Task { await liveActivity.end(nil, dismissalPolicy: .immediate) }
     }
 
+    /// Live Activity state is capped at 4 KB total (title/author included),
+    /// so the cover thumbnail must fit in ~2.4 KB. Detailed Bilibili covers
+    /// easily exceed that at 72px, so shrink size/quality adaptively instead
+    /// of discarding the cover outright.
     private static func thumbnailData(_ image: UIImage) -> Data? {
-        let size = CGSize(width: 72, height: 72)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let scaled = renderer.image { _ in
-            let scale = max(size.width / image.size.width, size.height / image.size.height)
-            let w = image.size.width * scale
-            let h = image.size.height * scale
-            image.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+        let attempts: [(side: CGFloat, quality: CGFloat)] = [
+            (72, 0.5), (64, 0.45), (56, 0.4), (48, 0.35),
+            (40, 0.3), (32, 0.25), (28, 0.18), (24, 0.12),
+            (20, 0.1), (16, 0.08)
+        ]
+        var smallest: Data?
+        for attempt in attempts {
+            let size = CGSize(width: attempt.side, height: attempt.side)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            let scaled = renderer.image { _ in
+                let scale = max(size.width / image.size.width, size.height / image.size.height)
+                let w = image.size.width * scale
+                let h = image.size.height * scale
+                image.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+            }
+            guard let data = scaled.jpegData(compressionQuality: attempt.quality) else { continue }
+            if data.count <= 2400 { return data }
+            smallest = data
         }
-        return scaled.jpegData(compressionQuality: 0.35)
+        // The 16px attempt is far below the cap in practice; only return a
+        // fallback that still fits, so the activity update is never rejected.
+        return smallest.flatMap { $0.count <= 2400 ? $0 : nil }
     }
 
     private func loadArtwork(for track: Track) {
-        guard artworkCache[track.id] == nil, let url = track.cover else { return }
+        // Retry whenever the island thumbnail is missing, even if the full
+        // artwork loaded before (previously a failed thumbnail was final).
+        guard coverDataCache[track.id] == nil,
+              !artworkLoading.contains(track.id),
+              let url = track.cover else { return }
+        artworkLoading.insert(track.id)
         Task { [weak self] in
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let image = UIImage(data: data) else { return }
+            var request = URLRequest(url: url)
+            request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+            request.setValue(BilibiliService.userAgent, forHTTPHeaderField: "User-Agent")
+            let image: UIImage? = await {
+                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                      (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+                return UIImage(data: data)
+            }()
             await MainActor.run {
                 guard let self else { return }
+                self.artworkLoading.remove(track.id)
+                guard let image else { return }
                 self.artworkCache[track.id] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                // Live Activity state is capped at 4 KB total, so ship a
-                // tiny JPEG thumbnail of the cover inside the state.
-                if let thumb = Self.thumbnailData(image), thumb.count <= 2800 {
+                if let thumb = Self.thumbnailData(image) {
                     self.coverDataCache[track.id] = thumb
                 }
                 if self.currentTrack?.id == track.id {

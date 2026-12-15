@@ -19,8 +19,18 @@ struct Track: Identifiable, Codable, Hashable {
     var publishedAt: Date?
 
     var cover: URL? {
-        guard let coverURL, !coverURL.isEmpty else { return nil }
-        return URL(string: coverURL)
+        Self.httpsURL(coverURL)
+    }
+
+    /// Bilibili sometimes returns protocol-relative ("//i0.hdslb.com/…")
+    /// or plain-http image URLs; ATS blocks http and URL(string:) leaves
+    /// "//…" hostless, so normalize both to https. Also covers tracks
+    /// persisted by older builds.
+    static func httpsURL(_ raw: String?) -> URL? {
+        guard var raw, !raw.isEmpty else { return nil }
+        if raw.hasPrefix("//") { raw = "https:" + raw }
+        if raw.hasPrefix("http://") { raw = "https://" + raw.dropFirst(7) }
+        return URL(string: raw)
     }
 
     var durationText: String {
@@ -65,8 +75,7 @@ struct UpProfile: Identifiable, Codable, Hashable {
     var following: Int
     var id: Int64 { mid }
     var face: URL? {
-        guard let faceURL, !faceURL.isEmpty else { return nil }
-        return URL(string: faceURL)
+        Track.httpsURL(faceURL)
     }
 }
 
