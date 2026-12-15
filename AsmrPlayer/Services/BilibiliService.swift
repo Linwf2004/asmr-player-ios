@@ -88,10 +88,15 @@ actor BilibiliService {
         }
         let sorted = audios.sorted { ($0.bandwidth ?? 0) > ($1.bandwidth ?? 0) }
         let chosen = quality == .highest ? sorted.first! : sorted.last!
-        guard let primary = URL(string: chosen.baseUrl) else {
+        // AVPlayer fetches HLS segments without a Referer. Some Bilibili CDN
+        // hosts (bilivideo.com) reject that with 403, while the Akamai mirror
+        // (akamaized.net) allows it, so prefer Akamai URLs when available.
+        var urls = ([chosen.baseUrl] + (chosen.backupUrl ?? [])).compactMap { URL(string: $0) }
+        urls.sort { ($0.host?.contains("akamaized.net") == true ? 0 : 1) < ($1.host?.contains("akamaized.net") == true ? 0 : 1) }
+        guard let primary = urls.first else {
             throw AppError.message("音频流地址无效")
         }
-        let backups = (chosen.backupUrl ?? []).compactMap { URL(string: $0) }
+        let backups = Array(urls.dropFirst())
         guard let initRange = Self.parseRange(chosen.segmentBase?.initialization),
               let indexRange = Self.parseRange(chosen.segmentBase?.indexRange) else {
             throw AppError.message("音频流缺少分片索引")
