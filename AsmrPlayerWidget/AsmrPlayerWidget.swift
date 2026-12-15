@@ -17,15 +17,16 @@ struct NowPlayingLiveActivity: Widget {
             VStack(spacing: 10) {
                 HStack(spacing: 14) {
                     artwork(context.state, size: 56)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(context.state.title)
-                            .font(.subheadline.bold())
+                            .font(.callout.bold())
                             .lineLimit(1)
                         Text(context.state.author)
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                    .frame(height: 56, alignment: .leading)
                     Spacer(minLength: 0)
                 }
                 progress(context.state)
@@ -42,12 +43,12 @@ struct NowPlayingLiveActivity: Widget {
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(context.state.title)
-                            .font(.subheadline.bold())
+                            .font(.callout.bold())
                             .lineLimit(1)
                         Text(context.state.author)
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
