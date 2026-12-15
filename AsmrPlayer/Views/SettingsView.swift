@@ -3,10 +3,20 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var library: LibraryStore
     @State private var showClearConfirm = false
+    @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("外观") {
+                    Picker("外观模式", selection: $appearance) {
+                        Text("跟随系统").tag("system")
+                        Text("白天").tag("light")
+                        Text("夜间").tag("dark")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 Section("播放") {
                     Picker("音质偏好", selection: $library.audioQuality) {
                         ForEach(AudioQuality.allCases) { quality in
@@ -34,9 +44,7 @@ struct SettingsView: View {
             }
             .navigationTitle("设置")
             .scrollContentBackground(.hidden)
-            .background(LinearGradient(colors: [Color(red: 0.07, green: 0.07, blue: 0.14), .black],
-                                       startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea())
+            .background(AppBackground())
             .confirmationDialog("确定清除全部播放历史？", isPresented: $showClearConfirm) {
                 Button("清除", role: .destructive) { library.clearHistory() }
                 Button("取消", role: .cancel) {}

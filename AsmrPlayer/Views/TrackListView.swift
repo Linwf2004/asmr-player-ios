@@ -14,7 +14,7 @@ struct TrackRowView: View {
                     image.resizable().scaledToFill()
                 default:
                     ZStack {
-                        Color.white.opacity(0.08)
+                        Color.primary.opacity(0.08)
                         Image(systemName: "moon.zzz.fill")
                             .foregroundStyle(.secondary)
                     }

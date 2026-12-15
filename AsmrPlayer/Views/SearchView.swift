@@ -38,9 +38,7 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("搜索")
-            .background(LinearGradient(colors: [Color(red: 0.07, green: 0.07, blue: 0.14), .black],
-                                       startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea())
+            .background(AppBackground())
             .searchable(text: $keyword, prompt: "ASMR 关键词 / UP主")
             .onSubmit(of: .search) {
                 Task { await search() }

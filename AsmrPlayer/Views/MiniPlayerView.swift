@@ -15,7 +15,7 @@ struct MiniPlayerView: View {
                     case .success(let image):
                         image.resizable().scaledToFill()
                     default:
-                        Color.white.opacity(0.08)
+                        Color.primary.opacity(0.08)
                     }
                 }
                 .frame(width: 48, height: 48)

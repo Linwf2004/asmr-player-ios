@@ -38,7 +38,7 @@ struct HomeView: View {
                             .buttonStyle(.bordered)
                             .tint(selected == category.keyword
                                   ? Color(red: 0.62, green: 0.55, blue: 0.95)
-                                  : Color.white.opacity(0.25))
+                                  : Color.primary.opacity(0.12))
                             .foregroundStyle(selected == category.keyword ? .white : .primary)
                         }
                     }
@@ -70,9 +70,7 @@ struct HomeView: View {
                 }
             }
             .navigationTitle("静听 ASMR")
-            .background(LinearGradient(colors: [Color(red: 0.07, green: 0.07, blue: 0.14), .black],
-                                       startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea())
+            .background(AppBackground())
             .task {
                 if tracks.isEmpty {
                     await load(keyword: selected)

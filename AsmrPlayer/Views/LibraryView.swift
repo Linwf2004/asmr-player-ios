@@ -33,9 +33,7 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("我的")
-            .background(LinearGradient(colors: [Color(red: 0.07, green: 0.07, blue: 0.14), .black],
-                                       startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea())
+            .background(AppBackground())
             .toolbar {
                 if tab == 1, !library.history.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {

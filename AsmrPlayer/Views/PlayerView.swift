@@ -26,9 +26,7 @@ struct PlayerView: View {
                 }
                 .padding()
             }
-            .background(LinearGradient(colors: [Color(red: 0.10, green: 0.09, blue: 0.20), .black],
-                                       startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea())
+            .background(AppBackground())
             .navigationTitle("正在播放")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -48,22 +46,26 @@ struct PlayerView: View {
     }
 
     private var cover: some View {
-        AsyncImage(url: player.currentTrack?.cover) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().scaledToFill()
-            default:
-                ZStack {
-                    Color.white.opacity(0.08)
-                    Image(systemName: "moon.zzz.fill")
-                        .font(.system(size: 56))
-                        .foregroundStyle(.secondary)
+        // Fixed-aspect container; the image fills it via overlay so a wide
+        // cover cannot expand the layout beyond the screen width.
+        Color.clear
+            .aspectRatio(16 / 10, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: player.currentTrack?.cover) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFill()
+                    default:
+                        ZStack {
+                            Color.primary.opacity(0.08)
+                            Image(systemName: "moon.zzz.fill")
+                                .font(.system(size: 56))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
-        }
-        .frame(maxWidth: .infinity)
-        .aspectRatio(16 / 10, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
     private var titleBlock: some View {
@@ -135,7 +137,7 @@ struct PlayerView: View {
                 Image(systemName: "forward.fill").font(.title2)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.primary)
     }
 
     private var optionsBlock: some View {

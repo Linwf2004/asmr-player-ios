@@ -31,7 +31,7 @@ struct ContentView: View {
                     }
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(AppBackground())
         .sheet(isPresented: $showPlayer) {
             PlayerView()
         }
