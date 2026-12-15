@@ -2,6 +2,9 @@ import SwiftUI
 
 struct MiniPlayerView: View {
     @EnvironmentObject private var player: AudioPlayerManager
+    /// True when hosted in the iOS 26 tab view bottom accessory, which
+    /// already provides the Liquid Glass pill background.
+    var inBottomAccessory: Bool = false
     let onTap: () -> Void
 
     var body: some View {
@@ -49,12 +52,33 @@ struct MiniPlayerView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(.horizontal, 10)
-            .padding(.bottom, 6)
+            .modifier(MiniPlayerBackground(inBottomAccessory: inBottomAccessory))
             .contentShape(Rectangle())
             .onTapGesture { onTap() }
+        }
+    }
+}
+
+/// Liquid Glass pill for the standalone mini player; inside the tab view
+/// bottom accessory the system already draws the glass, so no background
+/// is added there. Falls back to ultra-thin material before iOS 26.
+private struct MiniPlayerBackground: ViewModifier {
+    let inBottomAccessory: Bool
+
+    func body(content: Content) -> some View {
+        if inBottomAccessory {
+            content
+        } else if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
+        } else {
+            content
+                .background(.ultraThinMaterial)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
         }
     }
 }
