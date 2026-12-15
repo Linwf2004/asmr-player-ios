@@ -16,7 +16,7 @@ struct NowPlayingLiveActivity: Widget {
             // Lock screen / banner presentation.
             VStack(spacing: 10) {
                 HStack(spacing: 12) {
-                    artwork
+                    artwork(context.state)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(context.state.title)
                             .font(.subheadline.bold())
