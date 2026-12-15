@@ -14,13 +14,13 @@ struct ContentView: View {
                 // accessory above it, Apple Music style. isEnabled hides
                 // the accessory pill entirely when nothing is playing.
                 tabView
-                    .tabBarMinimizeBehavior(.onScrollDown)
+                    .tabBarMinimizeBehavior(.never) // System minimize never expands back on scroll-up in this layout; keep tab bar always expanded
                     .tabViewBottomAccessory(isEnabled: player.currentTrack != nil) {
                         MiniPlayerView(inBottomAccessory: true) { showPlayer = true }
                     }
             } else if #available(iOS 26.0, *) {
                 tabView
-                    .tabBarMinimizeBehavior(.onScrollDown)
+                    .tabBarMinimizeBehavior(.never) // System minimize never expands back on scroll-up in this layout; keep tab bar always expanded
                     .tabViewBottomAccessory {
                         MiniPlayerView(inBottomAccessory: true) { showPlayer = true }
                     }
