@@ -70,6 +70,10 @@ struct HomeView: View {
             .padding(.horizontal)
             .padding(.vertical, 10)
         }
+        // Opaque material so list rows don't show through the bar
+        // while scrolling underneath it.
+        .background(.ultraThinMaterial)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     @ViewBuilder
