@@ -1,0 +1,282 @@
+import Foundation
+import CryptoKit
+
+/// Bilibili web API client (unofficial; may break if Bilibili changes it).
+/// Search and playurl use WBI signing, verified against the live API on 2026-12-15.
+actor BilibiliService {
+    static let shared = BilibiliService()
+
+    static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+
+    private var cachedMixinKey: String?
+    private var mixinKeyFetchedAt: Date?
+
+    private init() {}
+
+    // MARK: - Public API
+
+    struct SearchPage {
+        var tracks: [Track]
+        var page: Int
+        var hasMore: Bool
+    }
+
+    func search(keyword: String, page: Int = 1, pageSize: Int = 20) async throws -> SearchPage {
+        let params: [String: String] = [
+            "search_type": "video",
+            "keyword": keyword,
+            "order": "click",
+            "page": String(page),
+            "page_size": String(pageSize)
+        ]
+        let url = try await signedURL(path: "/x/web-interface/wbi/search/type", params: params)
+        let response: SearchResponse = try await get(url, referer: "https://search.bilibili.com/")
+        guard response.code == 0, let data = response.data else {
+            throw AppError.message("B站搜索失败：\(response.message ?? "code \(response.code)")")
+        }
+        let tracks = (data.result ?? []).compactMap { item -> Track? in
+            guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
+            var pic = item.pic ?? ""
+            if pic.hasPrefix("//") { pic = "https:" + pic }
+            return Track(
+                id: "bili-\(bvid)",
+                source: .bilibili,
+                title: Self.stripHTML(item.title ?? "无标题"),
+                author: item.author ?? "未知UP主",
+                coverURL: pic.isEmpty ? nil : pic,
+                duration: Self.parseDuration(item.duration),
+                playCount: item.play?.value,
+                bvid: bvid,
+                publishedAt: item.pubdate.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            )
+        }
+        let totalPages = data.numPages ?? page
+        return SearchPage(tracks: tracks, page: page, hasMore: page < totalPages && !tracks.isEmpty)
+    }
+
+    func pages(bvid: String) async throws -> [BiliPage] {
+        var components = URLComponents(string: "https://api.bilibili.com/x/player/pagelist")!
+        components.queryItems = [URLQueryItem(name: "bvid", value: bvid)]
+        let response: PagelistResponse = try await get(components.url!, referer: "https://www.bilibili.com/video/\(bvid)")
+        guard response.code == 0, let data = response.data, !data.isEmpty else {
+            throw AppError.message("获取分P失败：\(response.message ?? "code \(response.code)")")
+        }
+        return data.map {
+            BiliPage(cid: $0.cid, page: $0.page ?? 1, part: $0.part ?? "P\($0.page ?? 1)", duration: $0.duration ?? 0)
+        }
+    }
+
+    struct AudioStream {
+        var primary: URL
+        var backups: [URL]
+        var bandwidth: Int
+    }
+
+    func audioStream(bvid: String, cid: Int64, quality: AudioQuality) async throws -> AudioStream {
+        let params: [String: String] = [
+            "bvid": bvid,
+            "cid": String(cid),
+            "fnval": "4048",
+            "fourk": "1"
+        ]
+        let url = try await signedURL(path: "/x/player/wbi/playurl", params: params)
+        let response: PlayURLResponse = try await get(url, referer: "https://www.bilibili.com/video/\(bvid)")
+        guard response.code == 0, let audios = response.data?.dash?.audio, !audios.isEmpty else {
+            throw AppError.message("获取音频流失败：\(response.message ?? "code \(response.code)")")
+        }
+        let sorted = audios.sorted { ($0.bandwidth ?? 0) > ($1.bandwidth ?? 0) }
+        let chosen = quality == .highest ? sorted.first! : sorted.last!
+        guard let primary = URL(string: chosen.baseUrl) else {
+            throw AppError.message("音频流地址无效")
+        }
+        let backups = (chosen.backupUrl ?? []).compactMap { URL(string: $0) }
+        return AudioStream(primary: primary, backups: backups, bandwidth: chosen.bandwidth ?? 0)
+    }
+
+    // MARK: - WBI signing
+
+    private func mixinKey() async throws -> String {
+        if let cachedMixinKey, let mixinKeyFetchedAt,
+           Date().timeIntervalSince(mixinKeyFetchedAt) < 3600 {
+            return cachedMixinKey
+        }
+        let url = URL(string: "https://api.bilibili.com/x/web-interface/nav")!
+        let response: NavResponse = try await get(url, referer: "https://www.bilibili.com/")
+        guard let img = response.data?.wbiImg?.imgUrl,
+              let sub = response.data?.wbiImg?.subUrl else {
+            throw AppError.message("获取 B站签名 key 失败")
+        }
+        let orig = Self.fileStem(img) + Self.fileStem(sub)
+        let table = [46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+                     27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+                     37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+                     22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52]
+        let chars = Array(orig)
+        guard chars.count > (table.max() ?? 0) else {
+            throw AppError.message("B站签名 key 异常")
+        }
+        let mixin = String(table.prefix(32).map { chars[$0] })
+        cachedMixinKey = mixin
+        mixinKeyFetchedAt = Date()
+        return mixin
+    }
+
+    private func signedURL(path: String, params: [String: String]) async throws -> URL {
+        var all = params
+        all["wts"] = String(Int(Date().timeIntervalSince1970))
+        let mixin = try await mixinKey()
+        let query = all.keys.sorted().map { key in
+            "\(key)=\(Self.percentEncode(Self.filterValue(all[key] ?? "")))"
+        }.joined(separator: "&")
+        let digest = Insecure.MD5.hash(data: Data((query + mixin).utf8))
+        let wRid = digest.map { String(format: "%02x", $0) }.joined()
+        guard let url = URL(string: "https://api.bilibili.com\(path)?\(query)&w_rid=\(wRid)") else {
+            throw AppError.message("请求地址无效")
+        }
+        return url
+    }
+
+    private static func filterValue(_ value: String) -> String {
+        // WBI signing strips these characters from parameter values.
+        value.filter { !"!'()*".contains($0) }
+    }
+
+    private static func percentEncode(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-_.~")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
+    private static func fileStem(_ urlString: String) -> String {
+        let name = (urlString as NSString).lastPathComponent
+        return (name as NSString).deletingPathExtension
+    }
+
+    // MARK: - HTTP
+
+    private func get<T: Decodable>(_ url: URL, referer: String) async throws -> T {
+        var request = URLRequest(url: url)
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(referer, forHTTPHeaderField: "Referer")
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw AppError.message("请求失败（HTTP \(http.statusCode)）")
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    // MARK: - Parsing helpers
+
+    static func stripHTML(_ text: String) -> String {
+        var result = ""
+        var inTag = false
+        for char in text {
+            if char == "<" { inTag = true }
+            else if char == ">" { inTag = false }
+            else if !inTag { result.append(char) }
+        }
+        return result
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func parseDuration(_ text: String?) -> Int? {
+        guard let text, !text.isEmpty else { return nil }
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard !parts.isEmpty else { return nil }
+        return parts.reduce(0) { $0 * 60 + $1 }
+    }
+}
+
+// MARK: - Response models (unknown fields ignored by Codable)
+
+private struct FlexibleInt: Decodable {
+    var value: Int?
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let int = try? container.decode(Int.self) {
+            value = int
+        } else if let double = try? container.decode(Double.self) {
+            value = Int(double)
+        } else if let string = try? container.decode(String.self) {
+            value = Int(string)
+        } else {
+            value = nil
+        }
+    }
+}
+
+private struct NavResponse: Decodable {
+    var code: Int
+    var data: NavData?
+    struct NavData: Decodable {
+        var wbiImg: WbiImg?
+        enum CodingKeys: String, CodingKey { case wbiImg = "wbi_img" }
+    }
+    struct WbiImg: Decodable {
+        var imgUrl: String?
+        var subUrl: String?
+        enum CodingKeys: String, CodingKey {
+            case imgUrl = "img_url"
+            case subUrl = "sub_url"
+        }
+    }
+}
+
+private struct SearchResponse: Decodable {
+    var code: Int
+    var message: String?
+    var data: SearchData?
+    struct SearchData: Decodable {
+        var result: [Item]?
+        var numPages: Int?
+        enum CodingKeys: String, CodingKey {
+            case result
+            case numPages = "numPages"
+        }
+    }
+    struct Item: Decodable {
+        var bvid: String?
+        var title: String?
+        var author: String?
+        var pic: String?
+        var duration: String?
+        var play: FlexibleInt?
+        var favorites: FlexibleInt?
+        var pubdate: Int?
+    }
+}
+
+private struct PagelistResponse: Decodable {
+    var code: Int
+    var message: String?
+    var data: [PageItem]?
+    struct PageItem: Decodable {
+        var cid: Int64
+        var page: Int?
+        var part: String?
+        var duration: Int?
+    }
+}
+
+private struct PlayURLResponse: Decodable {
+    var code: Int
+    var message: String?
+    var data: PlayData?
+    struct PlayData: Decodable {
+        var dash: Dash?
+    }
+    struct Dash: Decodable {
+        var audio: [Audio]?
+    }
+    struct Audio: Decodable {
+        var id: Int?
+        var bandwidth: Int?
+        var mimeType: String?
+        var baseUrl: String
+        var backupUrl: [String]?
+    }
+}

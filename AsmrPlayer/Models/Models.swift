@@ -1,0 +1,99 @@
+import Foundation
+
+enum TrackSource: String, Codable, CaseIterable, Identifiable {
+    case bilibili
+    var id: String { rawValue }
+    var displayName: String { "B站" }
+}
+
+struct Track: Identifiable, Codable, Hashable {
+    var id: String
+    var source: TrackSource
+    var title: String
+    var author: String
+    var coverURL: String?
+    var duration: Int?          // seconds
+    var playCount: Int?
+    var bvid: String?           // bilibili
+    var publishedAt: Date?
+
+    var cover: URL? {
+        guard let coverURL, !coverURL.isEmpty else { return nil }
+        return URL(string: coverURL)
+    }
+
+    var durationText: String {
+        guard let duration, duration > 0 else { return "--:--" }
+        return Self.formatDuration(duration)
+    }
+
+    var playCountText: String? {
+        guard let playCount else { return nil }
+        if playCount >= 100_000_000 {
+            return String(format: "%.1f亿播放", Double(playCount) / 100_000_000)
+        }
+        if playCount >= 10_000 {
+            return String(format: "%.1f万播放", Double(playCount) / 10_000)
+        }
+        return "\(playCount)播放"
+    }
+
+    static func formatDuration(_ seconds: Int) -> String {
+        let h = seconds / 3600
+        let m = (seconds % 3600) / 60
+        let s = seconds % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, s)
+        }
+        return String(format: "%d:%02d", m, s)
+    }
+
+    static func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        return formatDuration(Int(seconds))
+    }
+}
+
+struct BiliPage: Identifiable, Codable, Hashable {
+    var cid: Int64
+    var page: Int
+    var part: String
+    var duration: Int
+    var id: Int64 { cid }
+}
+
+enum AudioQuality: String, CaseIterable, Identifiable {
+    case highest
+    case saver
+    var id: String { rawValue }
+    var displayName: String { self == .highest ? "最高音质" : "省流" }
+}
+
+enum RepeatMode: String, CaseIterable {
+    case off
+    case all
+    case one
+    var displayName: String {
+        switch self {
+        case .off: return "不循环"
+        case .all: return "列表循环"
+        case .one: return "单曲循环"
+        }
+    }
+    var next: RepeatMode {
+        switch self {
+        case .off: return .all
+        case .all: return .one
+        case .one: return .off
+        }
+    }
+}
+
+enum AppError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        }
+    }
+}

@@ -1,0 +1,65 @@
+import Foundation
+
+@MainActor
+final class LibraryStore: ObservableObject {
+    @Published private(set) var favorites: [Track] = []
+    @Published private(set) var history: [Track] = []
+    @Published var audioQuality: AudioQuality {
+        didSet { UserDefaults.standard.set(audioQuality.rawValue, forKey: "audioQuality") }
+    }
+
+    private let favoritesURL: URL
+    private let historyURL: URL
+    private let maxHistory = 200
+
+    init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        favoritesURL = dir.appendingPathComponent("favorites.json")
+        historyURL = dir.appendingPathComponent("history.json")
+        audioQuality = AudioQuality(rawValue: UserDefaults.standard.string(forKey: "audioQuality") ?? "") ?? .highest
+        favorites = Self.load(from: favoritesURL)
+        history = Self.load(from: historyURL)
+    }
+
+    func isFavorite(_ track: Track) -> Bool {
+        favorites.contains { $0.id == track.id }
+    }
+
+    func toggleFavorite(_ track: Track) {
+        if isFavorite(track) {
+            favorites.removeAll { $0.id == track.id }
+        } else {
+            favorites.insert(track, at: 0)
+        }
+        Self.save(favorites, to: favoritesURL)
+    }
+
+    func addHistory(_ track: Track) {
+        history.removeAll { $0.id == track.id }
+        history.insert(track, at: 0)
+        if history.count > maxHistory {
+            history = Array(history.prefix(maxHistory))
+        }
+        Self.save(history, to: historyURL)
+    }
+
+    func clearHistory() {
+        history = []
+        Self.save(history, to: historyURL)
+    }
+
+    private static func load(from url: URL) -> [Track] {
+        guard let data = try? Data(contentsOf: url),
+              let tracks = try? JSONDecoder().decode([Track].self, from: data) else {
+            return []
+        }
+        return tracks
+    }
+
+    private static func save(_ tracks: [Track], to url: URL) {
+        guard let data = try? JSONEncoder().encode(tracks) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+}

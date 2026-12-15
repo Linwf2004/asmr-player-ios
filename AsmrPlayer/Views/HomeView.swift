@@ -1,0 +1,115 @@
+import SwiftUI
+
+struct HomeView: View {
+    private let categories: [(name: String, keyword: String)] = [
+        ("助眠", "ASMR 助眠"),
+        ("耳语", "ASMR 耳语"),
+        ("雨声白噪音", "雨声 白噪音 睡眠"),
+        ("敲击", "ASMR 敲击"),
+        ("口腔音", "ASMR 口腔音"),
+        ("角色扮演", "ASMR 角色扮演"),
+        ("采耳", "ASMR 采耳"),
+        ("按摩", "ASMR 按摩"),
+        ("翻书", "ASMR 翻书"),
+        ("心跳", "ASMR 心跳"),
+        ("Sleep", "ASMR sleep"),
+        ("Whisper", "ASMR whisper"),
+        ("Rain", "rain sounds sleep")
+    ]
+
+    @State private var selected = "ASMR 助眠"
+    @State private var tracks: [Track] = []
+    @State private var page = 1
+    @State private var hasMore = false
+    @State private var isLoading = false
+    @State private var isLoadingMore = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(categories, id: \.keyword) { category in
+                            Button(category.name) {
+                                selected = category.keyword
+                                Task { await load(keyword: category.keyword) }
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(selected == category.keyword
+                                  ? Color(red: 0.62, green: 0.55, blue: 0.95)
+                                  : Color.white.opacity(0.25))
+                            .foregroundStyle(selected == category.keyword ? .white : .primary)
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                }
+
+                if isLoading {
+                    Spacer()
+                    ProgressView("正在找助眠音频…")
+                    Spacer()
+                } else if let errorMessage {
+                    EmptyStateView(systemImage: "wifi.exclamationmark",
+                                   title: "加载失败",
+                                   message: errorMessage)
+                    Button("重试") { Task { await load(keyword: selected) } }
+                        .buttonStyle(.borderedProminent)
+                        .padding(.bottom, 24)
+                } else if tracks.isEmpty {
+                    EmptyStateView(systemImage: "moon.zzz",
+                                   title: "没有结果",
+                                   message: "换个分类试试")
+                } else {
+                    TrackListView(tracks: tracks,
+                                  isLoadingMore: isLoadingMore,
+                                  hasMore: hasMore) {
+                        Task { await loadMore() }
+                    }
+                }
+            }
+            .navigationTitle("静听 ASMR")
+            .background(LinearGradient(colors: [Color(red: 0.07, green: 0.07, blue: 0.14), .black],
+                                       startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea())
+            .task {
+                if tracks.isEmpty {
+                    await load(keyword: selected)
+                }
+            }
+            .refreshable {
+                await load(keyword: selected)
+            }
+        }
+    }
+
+    private func load(keyword: String) async {
+        isLoading = true
+        errorMessage = nil
+        do {
+            let result = try await BilibiliService.shared.search(keyword: keyword, page: 1)
+            tracks = result.tracks
+            page = 1
+            hasMore = result.hasMore
+        } catch {
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    private func loadMore() async {
+        guard hasMore, !isLoadingMore else { return }
+        isLoadingMore = true
+        do {
+            let result = try await BilibiliService.shared.search(keyword: selected, page: page + 1)
+            let existing = Set(tracks.map { $0.id })
+            tracks.append(contentsOf: result.tracks.filter { !existing.contains($0.id) })
+            page += 1
+            hasMore = result.hasMore
+        } catch {
+            hasMore = false
+        }
+        isLoadingMore = false
+    }
+}

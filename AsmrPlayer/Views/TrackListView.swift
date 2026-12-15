@@ -1,0 +1,116 @@
+import SwiftUI
+
+struct TrackRowView: View {
+    let track: Track
+    var isCurrent: Bool = false
+
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AsyncImage(url: track.cover) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                default:
+                    ZStack {
+                        Color.white.opacity(0.08)
+                        Image(systemName: "moon.zzz.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(width: 96, height: 60)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(track.title)
+                    .font(.subheadline)
+                    .lineLimit(2)
+                    .foregroundStyle(isCurrent ? Color(red: 0.62, green: 0.55, blue: 0.95) : .primary)
+                HStack(spacing: 8) {
+                    Text(track.author)
+                    Text(track.durationText)
+                    if let playCountText = track.playCountText {
+                        Text(playCountText)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                library.toggleFavorite(track)
+            } label: {
+                Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
+                    .foregroundStyle(library.isFavorite(track) ? .pink : .secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+}
+
+struct TrackListView: View {
+    let tracks: [Track]
+    var isLoadingMore: Bool = false
+    var hasMore: Bool = false
+    var onLoadMore: (() -> Void)?
+
+    @EnvironmentObject private var player: AudioPlayerManager
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        List {
+            ForEach(tracks) { track in
+                TrackRowView(track: track, isCurrent: player.currentTrack?.id == track.id)
+                    .listRowBackground(Color.clear)
+                    .onTapGesture {
+                        library.addHistory(track)
+                        player.play(track: track, in: tracks)
+                    }
+                    .onAppear {
+                        if track.id == tracks.last?.id, hasMore, !isLoadingMore {
+                            onLoadMore?()
+                        }
+                    }
+            }
+            if isLoadingMore {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                }
+                .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+    }
+}
+
+struct EmptyStateView: View {
+    let systemImage: String
+    let title: String
+    let message: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.system(size: 40))
+                .foregroundStyle(.secondary)
+            Text(title)
+                .font(.headline)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
