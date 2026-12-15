@@ -242,8 +242,11 @@ final class AudioPlayerManager: ObservableObject {
         // most of them; the view API catches the rest so the UI can mark
         // preview mode and use the preview length as the duration.
         if requestedPage == nil {
-            isPreview = track.isPaid
-                || await BilibiliService.shared.isChargeLocked(bvid: bvid)
+            if track.isPaid {
+                isPreview = true
+            } else {
+                isPreview = await BilibiliService.shared.isChargeLocked(bvid: bvid)
+            }
             if isPreview { queue[currentIndex].isCharge = true }
         }
         currentTime = 0

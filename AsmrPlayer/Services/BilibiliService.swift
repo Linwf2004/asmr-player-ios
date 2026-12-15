@@ -85,9 +85,9 @@ actor BilibiliService {
     func isChargeLocked(bvid: String) async -> Bool {
         var components = URLComponents(string: "https://api.bilibili.com/x/web-interface/view")!
         components.queryItems = [URLQueryItem(name: "bvid", value: bvid)]
-        guard let url = components.url,
-              let response: ViewResponse = try? await get(url, referer: "https://www.bilibili.com/video/\(bvid)"),
-              response.code == 0, let data = response.data else { return false }
+        guard let url = components.url else { return false }
+        let response: ViewResponse? = try? await get(url, referer: "https://www.bilibili.com/video/\(bvid)")
+        guard let response, response.code == 0, let data = response.data else { return false }
         if data.isUpowerExclusive == true, data.isUpowerPlay != true { return true }
         if (data.rights?.ugcPay ?? 0) == 1 || (data.rights?.arcPay ?? 0) == 1 { return true }
         return false
