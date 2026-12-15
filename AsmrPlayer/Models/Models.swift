@@ -33,7 +33,8 @@ struct Track: Identifiable, Codable, Hashable {
             return String(format: "%.1f亿播放", Double(playCount) / 100_000_000)
         }
         if playCount >= 10_000 {
-            return String(format: "%.1f万播放", Double(playCount) / 10_000)
+            let wan = Double(playCount) / 10_000
+            return wan >= 1000 ? String(format: "%.0f万播放", wan) : String(format: "%.1f万播放", wan)
         }
         return "\(playCount)播放"
     }

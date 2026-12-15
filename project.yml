@@ -27,6 +27,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - audio
+        UILaunchStoryboardName: LaunchScreen
         UIRequiresFullScreen: true
     settings:
       base:
