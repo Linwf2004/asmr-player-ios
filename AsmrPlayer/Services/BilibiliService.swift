@@ -49,7 +49,15 @@ actor BilibiliService {
                 playCount: item.play?.value,
                 bvid: bvid,
                 authorMid: item.mid?.value.map { Int64($0) },
-                publishedAt: item.pubdate.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+                publishedAt: item.pubdate.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                category: item.typename,
+                tags: item.tag,
+                summary: item.description.map { Self.stripHTML($0) },
+                // Search cards flag paid content directly:
+                // is_charge_video = 充电专属， is_pay/badgepay = 付费标记.
+                isCharge: (item.isChargeVideo?.value ?? 0) == 1
+                    || (item.isPay?.value ?? 0) == 1
+                    || item.badgepay == true
             )
         }
         let totalPages = data.numPages ?? page
@@ -66,6 +74,23 @@ actor BilibiliService {
         return data.map {
             BiliPage(cid: $0.cid, page: $0.page ?? 1, part: $0.part ?? "P\($0.page ?? 1)", duration: $0.duration ?? 0)
         }
+    }
+
+    /// Whether a video is 充电专属/付费 and locked for this (logged-out)
+    /// session, per the view API: is_upower_exclusive without
+    /// is_upower_play, or UGC pay flags. List APIs already flag most paid
+    /// videos; this is the playback-time backstop for the rest. Returns
+    /// false on any error so a flaky check never blocks normal playback.
+    /// This only identifies locked content; it does not bypass payment.
+    func isChargeLocked(bvid: String) async -> Bool {
+        var components = URLComponents(string: "https://api.bilibili.com/x/web-interface/view")!
+        components.queryItems = [URLQueryItem(name: "bvid", value: bvid)]
+        guard let url = components.url,
+              let response: ViewResponse = try? await get(url, referer: "https://www.bilibili.com/video/\(bvid)"),
+              response.code == 0, let data = response.data else { return false }
+        if data.isUpowerExclusive == true, data.isUpowerPlay != true { return true }
+        if (data.rights?.ugcPay ?? 0) == 1 || (data.rights?.arcPay ?? 0) == 1 { return true }
+        return false
     }
 
     struct AudioStream {
@@ -179,7 +204,14 @@ actor BilibiliService {
                 playCount: item.play?.value,
                 bvid: bvid,
                 authorMid: mid,
-                publishedAt: item.created.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+                publishedAt: item.created.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                category: nil,
+                tags: nil,
+                summary: item.description.map { Self.stripHTML($0) },
+                // Space arc list flags 充电 uploads explicitly.
+                isCharge: item.isChargingArc == true
+                    || (item.elecArcType?.value ?? 0) == 1
+                    || (item.isPay?.value ?? 0) == 1
             )
         }
         let total = data.page?.count ?? tracks.count
@@ -370,6 +402,18 @@ private struct SearchResponse: Decodable {
         var favorites: FlexibleInt?
         var pubdate: Int?
         var mid: FlexibleInt?
+        var typename: String?
+        var tag: String?
+        var description: String?
+        var isPay: FlexibleInt?
+        var badgepay: Bool?
+        var isChargeVideo: FlexibleInt?
+        enum CodingKeys: String, CodingKey {
+            case bvid, title, author, pic, duration, play, favorites, pubdate, mid
+            case typename, tag, description, badgepay
+            case isPay = "is_pay"
+            case isChargeVideo = "is_charge_video"
+        }
     }
 }
 
@@ -473,5 +517,38 @@ private struct ArcSearchResponse: Decodable {
         var length: String?
         var play: FlexibleInt?
         var created: Int?
+        var description: String?
+        var isPay: FlexibleInt?
+        var elecArcType: FlexibleInt?
+        var isChargingArc: Bool?
+        enum CodingKeys: String, CodingKey {
+            case bvid, title, author, pic, length, play, created, description
+            case isPay = "is_pay"
+            case elecArcType = "elec_arc_type"
+            case isChargingArc = "is_charging_arc"
+        }
+    }
+}
+
+private struct ViewResponse: Decodable {
+    var code: Int
+    var data: ViewData?
+    struct ViewData: Decodable {
+        var isUpowerExclusive: Bool?
+        var isUpowerPlay: Bool?
+        var rights: Rights?
+        enum CodingKeys: String, CodingKey {
+            case rights
+            case isUpowerExclusive = "is_upower_exclusive"
+            case isUpowerPlay = "is_upower_play"
+        }
+    }
+    struct Rights: Decodable {
+        var ugcPay: Int?
+        var arcPay: Int?
+        enum CodingKeys: String, CodingKey {
+            case ugcPay = "ugc_pay"
+            case arcPay = "arc_pay"
+        }
     }
 }

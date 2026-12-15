@@ -98,6 +98,10 @@ final class AudioPlayerManager: ObservableObject {
     // MARK: - Playback control
 
     func play(track: Track, in list: [Track]) {
+        if track.isPaid {
+            errorMessage = "充电专属视频，无法播放"
+            return
+        }
         let biliQueue = list.filter { $0.source == .bilibili }
         queue = biliQueue.isEmpty ? [track] : biliQueue
         currentIndex = queue.firstIndex(where: { $0.id == track.id }) ?? 0
@@ -132,7 +136,13 @@ final class AudioPlayerManager: ObservableObject {
         }
         var nextIndex: Int
         if shuffle, queue.count > 1 {
-            repeat { nextIndex = Int.random(in: queue.indices) } while nextIndex == currentIndex
+            // Random among playable (non-charge) tracks only.
+            let candidates = queue.indices.filter { $0 != currentIndex && !queue[$0].isPaid }
+            guard let picked = candidates.randomElement() else {
+                errorMessage = "队列里剩下的都是充电专属视频，无法播放"
+                return
+            }
+            nextIndex = picked
         } else {
             nextIndex = currentIndex + 1
             if nextIndex >= queue.count {
@@ -143,6 +153,27 @@ final class AudioPlayerManager: ObservableObject {
                     return
                 }
                 nextIndex = 0
+            }
+            // Skip known 充电 tracks so auto-advance never stalls on one.
+            var scanned = 0
+            while queue[nextIndex].isPaid, scanned < queue.count {
+                scanned += 1
+                nextIndex += 1
+                if nextIndex >= queue.count {
+                    if repeatMode == .off, !manual {
+                        player.pause()
+                        isPlaying = false
+                        updateNowPlaying()
+                        return
+                    }
+                    nextIndex = 0
+                }
+            }
+            if queue[nextIndex].isPaid {
+                errorMessage = "队列里剩下的都是充电专属视频，无法播放"
+                isPlaying = false
+                updateNowPlaying()
+                return
             }
         }
         currentIndex = nextIndex
@@ -155,7 +186,17 @@ final class AudioPlayerManager: ObservableObject {
             seek(to: 0)
             return
         }
-        currentIndex = (currentIndex - 1 + queue.count) % queue.count
+        var prevIndex = (currentIndex - 1 + queue.count) % queue.count
+        var scanned = 0
+        while queue[prevIndex].isPaid, scanned < queue.count {
+            scanned += 1
+            prevIndex = (prevIndex - 1 + queue.count) % queue.count
+        }
+        if queue[prevIndex].isPaid {
+            errorMessage = "队列里剩下的都是充电专属视频，无法播放"
+            return
+        }
+        currentIndex = prevIndex
         Task { await loadCurrent(page: nil) }
     }
 
@@ -217,7 +258,7 @@ final class AudioPlayerManager: ObservableObject {
 
     // MARK: - Loading
 
-    private func loadCurrent(page requestedPage: BiliPage?) async {
+    private func loadCurrent(page requestedPage: BiliPage?, notice: String? = nil) async {
         guard queue.indices.contains(currentIndex) else { return }
         let track = queue[currentIndex]
         guard let bvid = track.bvid else { return }
@@ -225,7 +266,27 @@ final class AudioPlayerManager: ObservableObject {
         isLoading = true
         loadArtwork(for: track)
         updateNowPlaying()
-        errorMessage = nil
+        errorMessage = notice
+        // 充电 backstop: list APIs flag most paid videos, but any that slip
+        // through are caught here via the view API before fetching streams.
+        // Identify, mark, prompt, and skip to the next playable track —
+        // never try to bypass the payment lock.
+        if requestedPage == nil,
+           track.isPaid || await BilibiliService.shared.isChargeLocked(bvid: bvid) {
+            queue[currentIndex].isCharge = true
+            isLoading = false
+            isPlaying = false
+            if let nextPlayable = (1...queue.count)
+                .map({ (currentIndex + $0) % queue.count })
+                .first(where: { !queue[$0].isPaid }) {
+                currentIndex = nextPlayable
+                await loadCurrent(page: nil, notice: "已跳过充电专属视频，无法播放")
+            } else {
+                errorMessage = "充电专属视频，无法播放"
+                updateNowPlaying()
+            }
+            return
+        }
         currentTime = 0
         duration = Double(track.duration ?? 0)
         player.volume = 1

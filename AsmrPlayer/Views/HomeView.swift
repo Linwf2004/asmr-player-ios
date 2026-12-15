@@ -137,13 +137,15 @@ struct HomeView: View {
 
         do {
             var merged = try await fetchRecommendBatch(keyword: keyword, order: order,
-                                                       page: page, authors: profile.authors)
+                                                       page: page, authors: profile.authors,
+                                                       familiar: profile.familiar)
             // Too similar to last time: shift one page and try once more.
             let overlap = merged.filter { lastIDs.contains($0.id) }.count
             if !merged.isEmpty, Double(overlap) / Double(merged.count) > 0.6 {
                 page += 1
                 if let retry = try? await fetchRecommendBatch(keyword: keyword, order: order,
-                                                              page: page, authors: profile.authors),
+                                                              page: page, authors: profile.authors,
+                                                              familiar: profile.familiar),
                    !retry.isEmpty {
                     merged = retry
                 }
@@ -164,11 +166,24 @@ struct HomeView: View {
     }
 
     private func fetchRecommendBatch(keyword: String, order: String, page: Int,
-                                     authors: [(mid: Int64, name: String)]) async throws -> [Track] {
+                                     authors: [(mid: Int64, name: String)],
+                                     familiar: Set<Int64>) async throws -> [Track] {
         async let searchTask = BilibiliService.shared.search(keyword: keyword, page: page, order: order)
         async let authorTask = fetchAuthorTracks(authors)
-        let searched = try await searchTask.tracks
-        let fromAuthors = await authorTask
+        // Drop 充电 (unplayable) and positively-unrelated items from both
+        // sources; author uploads are where non-ASMR posts sneak in.
+        var searched = RelevanceFilter.filterForDiscovery(try await searchTask.tracks,
+                                                          familiarAuthors: familiar)
+        let fromAuthors = RelevanceFilter.filterForDiscovery(await authorTask,
+                                                             familiarAuthors: familiar)
+        // Filtering thinned the batch: pull one more search page to top up.
+        if searched.count + fromAuthors.count < 10,
+           let extra = try? await BilibiliService.shared.search(keyword: keyword, page: page + 1, order: order) {
+            let known = Set(searched.map(\.id))
+            searched.append(contentsOf: RelevanceFilter
+                .filterForDiscovery(extra.tracks, familiarAuthors: familiar)
+                .filter { !known.contains($0.id) })
+        }
 
         let heard = Set(library.history.map(\.id))
         var seen = Set<String>()
@@ -211,7 +226,8 @@ struct HomeView: View {
 
     /// Frequent UP主 and type keywords from history (weight 1) and
     /// favorites (weight 3); followed UP主 always count as frequent.
-    private func tasteProfile() -> (keywords: [String], authors: [(mid: Int64, name: String)]) {
+    private func tasteProfile() -> (keywords: [String], authors: [(mid: Int64, name: String)],
+                                    familiar: Set<Int64>) {
         var authorScore: [Int64: (name: String, score: Int)] = [:]
         var typeScore: [String: Int] = [:]
         let typeHints: [(hint: String, keyword: String)] = [
@@ -240,18 +256,31 @@ struct HomeView: View {
         let keywords = typeScore.sorted { $0.value > $1.value }.prefix(3).map(\.key)
         let authors = authorScore.sorted { $0.value.score > $1.value.score }
             .prefix(2).map { (mid: $0.key, name: $0.value.name) }
-        return (Array(keywords), Array(authors))
+        return (Array(keywords), Array(authors), Set(authorScore.keys))
     }
 
     private func load(keyword: String) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            let result = try await BilibiliService.shared.search(keyword: keyword, page: 1, order: currentOrder)
+            let familiar = tasteProfile().familiar
+            var result = try await BilibiliService.shared.search(keyword: keyword, page: 1, order: currentOrder)
+            var filtered = RelevanceFilter.filterForDiscovery(result.tracks, familiarAuthors: familiar)
+            var loadedPage = 1
+            // Filtering （充电/无关） thinned page 1: top up from page 2.
+            if filtered.count < 8, result.hasMore,
+               let extra = try? await BilibiliService.shared.search(keyword: keyword, page: 2, order: currentOrder) {
+                let known = Set(filtered.map(\.id))
+                filtered.append(contentsOf: RelevanceFilter
+                    .filterForDiscovery(extra.tracks, familiarAuthors: familiar)
+                    .filter { !known.contains($0.id) })
+                result = extra
+                loadedPage = 2
+            }
             // A failed/empty refresh must not wipe the list already shown.
-            guard !result.tracks.isEmpty || tracks.isEmpty else { return }
-            tracks = result.tracks
-            page = 1
+            guard !filtered.isEmpty || tracks.isEmpty else { return }
+            tracks = filtered
+            page = loadedPage
             hasMore = result.hasMore
             errorMessage = nil
         } catch is CancellationError {
@@ -268,14 +297,26 @@ struct HomeView: View {
         isLoadingMore = true
         do {
             let isRecommend = selected == Self.recommendKey
-            let result = try await BilibiliService.shared.search(
-                keyword: isRecommend ? recommendKeyword : selected,
-                page: page + 1,
-                order: isRecommend ? recommendOrder : currentOrder)
-            let existing = Set(tracks.map { $0.id })
-            tracks.append(contentsOf: result.tracks.filter { !existing.contains($0.id) })
-            page += 1
-            hasMore = result.hasMore
+            let familiar = tasteProfile().familiar
+            // Keep paging (up to 3 pages) until filtering leaves something
+            // to append, so a fully-filtered page doesn't stall the list.
+            var appended = 0
+            var attempts = 0
+            while appended == 0, attempts < 3, hasMore {
+                attempts += 1
+                let result = try await BilibiliService.shared.search(
+                    keyword: isRecommend ? recommendKeyword : selected,
+                    page: page + 1,
+                    order: isRecommend ? recommendOrder : currentOrder)
+                let existing = Set(tracks.map { $0.id })
+                let fresh = RelevanceFilter
+                    .filterForDiscovery(result.tracks, familiarAuthors: familiar)
+                    .filter { !existing.contains($0.id) }
+                tracks.append(contentsOf: fresh)
+                appended = fresh.count
+                page += 1
+                hasMore = result.hasMore
+            }
         } catch {
             hasMore = false
         }

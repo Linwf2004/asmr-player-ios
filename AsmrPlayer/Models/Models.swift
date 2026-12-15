@@ -17,6 +17,14 @@ struct Track: Identifiable, Codable, Hashable {
     var bvid: String?           // bilibili
     var authorMid: Int64?       // bilibili UP主 mid
     var publishedAt: Date?
+    // Relevance / paid signals from the list APIs (optional so tracks
+    // persisted by older builds still decode).
+    var category: String?       // bilibili typename, e.g. 生活经验
+    var tags: String?           // comma-separated video tags
+    var summary: String?        // video description
+    var isCharge: Bool?         // 充电专属 / 付费视频，未充电无法播放
+
+    var isPaid: Bool { isCharge == true }
 
     var cover: URL? {
         Self.httpsURL(coverURL)

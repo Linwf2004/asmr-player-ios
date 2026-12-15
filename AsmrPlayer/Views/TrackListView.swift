@@ -29,6 +29,15 @@ struct TrackRowView: View {
                     .lineLimit(2)
                     .foregroundStyle(isCurrent ? Color(red: 0.62, green: 0.55, blue: 0.95) : .primary)
                 HStack(spacing: 8) {
+                    if track.isPaid {
+                        Text("充电")
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.18))
+                            .foregroundStyle(.orange)
+                            .clipShape(Capsule())
+                    }
                     Text(track.author)
                     Text(track.durationText)
                     if let playCountText = track.playCountText {
@@ -93,8 +102,12 @@ struct TrackListView: View {
                 TrackRowView(track: track, isCurrent: player.currentTrack?.id == track.id)
                     .listRowBackground(Color.clear)
                     .onTapGesture {
-                        library.addHistory(track)
-                        player.play(track: track, in: tracks)
+                        if track.isPaid {
+                            player.errorMessage = "充电专属视频，无法播放"
+                        } else {
+                            library.addHistory(track)
+                            player.play(track: track, in: tracks)
+                        }
                     }
                     .contextMenu {
                         if let mid = track.authorMid {
