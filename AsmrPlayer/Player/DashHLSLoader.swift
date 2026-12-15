@@ -1,13 +1,19 @@
 import Foundation
 import AVFoundation
+import Network
 
 /// AVPlayer cannot progressively play Bilibili's DASH audio file (a single
 /// fragmented MP4; its progressive reader ignores the sidx index and scans
-/// the whole file before starting). This loader converts the DASH stream to
-/// HLS on the fly: it parses the sidx segment index, generates an m3u8 with
-/// one fMP4 segment per fragment, and serves init/segment byte ranges from
-/// the Bilibili CDN through AVAssetResourceLoader.
-final class DashHLSLoader: NSObject, AVAssetResourceLoaderDelegate {
+/// the whole file before starting), and HLS segments cannot use a custom
+/// scheme (CoreMediaErrorDomain -12881) or go straight to the Bilibili CDN
+/// (some CDN hosts 403 AVPlayer's header-less requests, and signed URLs can
+/// be route/IP sensitive behind a proxy like Loon).
+///
+/// So this loader runs a tiny loopback HTTP server: it parses the sidx
+/// segment index, generates an HLS playlist pointing at 127.0.0.1, and
+/// proxies init/segment byte ranges from the CDN with proper Referer/UA
+/// headers through URLSession (the same route as the API requests).
+final class DashHLSLoader {
     struct Segment {
         var offset: Int64
         var size: Int64
@@ -19,9 +25,9 @@ final class DashHLSLoader: NSObject, AVAssetResourceLoaderDelegate {
     private let initRange: ClosedRange<Int64>
     private let indexRange: ClosedRange<Int64>
 
-    private var playlistData = Data()
     private var segments: [Segment] = []
-    private let queue = DispatchQueue(label: "asmr.dash-hls-loader")
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "asmr.dash-hls-proxy")
 
     init(remoteURL: URL, headers: [String: String],
          initRange: ClosedRange<Int64>, indexRange: ClosedRange<Int64>) {
@@ -31,27 +37,23 @@ final class DashHLSLoader: NSObject, AVAssetResourceLoaderDelegate {
         self.indexRange = indexRange
     }
 
-    /// Fetch and parse the sidx index, then return an HLS asset for AVPlayer.
+    deinit {
+        listener?.cancel()
+    }
+
+    /// Fetch and parse the sidx index, start the loopback server, and return
+    /// an HLS asset for AVPlayer.
     func makeAsset() async throws -> AVURLAsset {
         let indexData = try await fetchRange(start: indexRange.lowerBound, end: indexRange.upperBound)
         segments = try Self.parseSidx(indexData, firstSegmentOffset: indexRange.upperBound + 1)
         guard !segments.isEmpty else { throw AppError.message("音频分片索引为空") }
-        playlistData = Data(makePlaylist().utf8)
-        let url = URL(string: "asmrhls://playlist.m3u8")!
-        let asset = AVURLAsset(url: url)
-        asset.resourceLoader.setDelegate(self, queue: queue)
-        return asset
+        let port = try await startServer()
+        let url = URL(string: "http://127.0.0.1:\(port)/playlist.m3u8")!
+        return AVURLAsset(url: url)
     }
 
-    private func makePlaylist() -> String {
-        // Segments must be real https URLs: AVFoundation refuses HLS media
-        // segments on a custom scheme (CoreMediaErrorDomain -12881,
-        // "custom url not redirect"). Only the playlist itself is served
-        // through the resource loader; init/segments use EXT-X-BYTERANGE
-        // against the Bilibili CDN file directly (CDN allows AVPlayer's
-        // user agent without a Referer).
+    private func makePlaylist(port: UInt16) -> String {
         let target = Int(ceil(segments.map(\.duration).max() ?? 6))
-        let initLength = initRange.upperBound - initRange.lowerBound + 1
         var lines = [
             "#EXTM3U",
             "#EXT-X-VERSION:7",
@@ -59,15 +61,135 @@ final class DashHLSLoader: NSObject, AVAssetResourceLoaderDelegate {
             "#EXT-X-MEDIA-SEQUENCE:0",
             "#EXT-X-PLAYLIST-TYPE:VOD",
             "#EXT-X-INDEPENDENT-SEGMENTS",
-            "#EXT-X-MAP:URI=\"\(remoteURL.absoluteString)\",BYTERANGE=\"\(initLength)@\(initRange.lowerBound)\""
+            "#EXT-X-MAP:URI=\"http://127.0.0.1:\(port)/init.m4s\""
         ]
-        for segment in segments {
+        for (index, segment) in segments.enumerated() {
             lines.append(String(format: "#EXTINF:%.3f,", segment.duration))
-            lines.append("#EXT-X-BYTERANGE:\(segment.size)@\(segment.offset)")
-            lines.append(remoteURL.absoluteString)
+            lines.append("http://127.0.0.1:\(port)/segment/\(index).m4s")
         }
         lines.append("#EXT-X-ENDLIST")
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    // MARK: - Loopback HTTP server
+
+    private func startServer() async throws -> UInt16 {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        self.listener = listener
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.handle(connection)
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            var resumed = false
+            listener.stateUpdateHandler = { state in
+                guard !resumed else { return }
+                switch state {
+                case .ready:
+                    resumed = true
+                    if let port = listener.port?.rawValue {
+                        continuation.resume(returning: port)
+                    } else {
+                        continuation.resume(throwing: AppError.message("本地播放服务启动失败"))
+                    }
+                case .failed(let error):
+                    resumed = true
+                    continuation.resume(throwing: error)
+                default:
+                    break
+                }
+            }
+            listener.start(queue: queue)
+        }
+    }
+
+    private func handle(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
+            guard let self, let data, let request = String(data: data, encoding: .utf8) else {
+                connection.cancel()
+                return
+            }
+            Task {
+                let response = await self.response(for: request)
+                connection.send(content: response, completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
+            }
+        }
+    }
+
+    private func response(for request: String) async -> Data {
+        let lines = request.components(separatedBy: "\r\n")
+        let parts = (lines.first ?? "").split(separator: " ")
+        guard parts.count >= 2 else { return httpResponse(status: 400, body: Data()) }
+        let path = String(parts[1])
+        let rangeHeader = lines.first { $0.lowercased().hasPrefix("range:") }
+            .map { String($0.dropFirst(6)).trimmingCharacters(in: .whitespaces) }
+
+        do {
+            if path == "/playlist.m3u8" {
+                guard let port = listener?.port?.rawValue else {
+                    return httpResponse(status: 500, body: Data())
+                }
+                return httpResponse(status: 200,
+                                    body: Data(makePlaylist(port: port).utf8),
+                                    contentType: "application/vnd.apple.mpegurl")
+            }
+            let range: ClosedRange<Int64>
+            if path == "/init.m4s" {
+                range = initRange
+            } else if path.hasPrefix("/segment/") {
+                let name = path.dropFirst("/segment/".count).replacingOccurrences(of: ".m4s", with: "")
+                guard let index = Int(name), segments.indices.contains(index) else {
+                    return httpResponse(status: 404, body: Data())
+                }
+                let segment = segments[index]
+                range = segment.offset...(segment.offset + segment.size - 1)
+            } else {
+                return httpResponse(status: 404, body: Data())
+            }
+
+            let total = range.upperBound - range.lowerBound + 1
+            var start: Int64 = 0
+            var end: Int64 = total - 1
+            var isPartial = false
+            if let rangeHeader, rangeHeader.hasPrefix("bytes=") {
+                let bounds = rangeHeader.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+                if bounds.count == 2 {
+                    if let lo = Int64(bounds[0]) { start = lo }
+                    if let hi = Int64(bounds[1]) { end = min(hi, total - 1) }
+                    isPartial = true
+                }
+            }
+            guard start <= end, start < total else {
+                return httpResponse(status: 416, body: Data())
+            }
+            let body = try await fetchRange(start: range.lowerBound + start,
+                                            end: range.lowerBound + end)
+            return httpResponse(status: isPartial ? 206 : 200,
+                                body: body,
+                                contentType: "video/mp4",
+                                contentRange: isPartial ? "bytes \(start)-\(end)/\(total)" : nil)
+        } catch {
+            return httpResponse(status: 502, body: Data())
+        }
+    }
+
+    private func httpResponse(status: Int, body: Data,
+                              contentType: String = "text/plain",
+                              contentRange: String? = nil) -> Data {
+        let reason = [200: "OK", 206: "Partial Content", 400: "Bad Request",
+                      404: "Not Found", 416: "Range Not Satisfiable",
+                      500: "Internal Server Error", 502: "Bad Gateway"][status] ?? "OK"
+        var header = "HTTP/1.1 \(status) \(reason)\r\n"
+        header += "Content-Type: \(contentType)\r\n"
+        header += "Content-Length: \(body.count)\r\n"
+        header += "Accept-Ranges: bytes\r\n"
+        if let contentRange { header += "Content-Range: \(contentRange)\r\n" }
+        header += "Connection: close\r\n\r\n"
+        return Data(header.utf8) + body
     }
 
     // MARK: - sidx parsing
@@ -131,74 +253,5 @@ final class DashHLSLoader: NSObject, AVAssetResourceLoaderDelegate {
             return data.subdata(in: lo..<(hi + 1))
         }
         return data
-    }
-
-    // MARK: - AVAssetResourceLoaderDelegate
-
-    func resourceLoader(_ resourceLoader: AVAssetResourceLoader,
-                        shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
-        guard let url = loadingRequest.request.url else { return false }
-        Task {
-            do {
-                try await fulfill(loadingRequest, url: url)
-                loadingRequest.finishLoading()
-            } catch {
-                loadingRequest.finishLoading(with: error)
-            }
-        }
-        return true
-    }
-
-    private func fulfill(_ loadingRequest: AVAssetResourceLoadingRequest, url: URL) async throws {
-        let resource: (data: Data?, range: ClosedRange<Int64>?, contentType: String)
-        switch url.host {
-        case "playlist.m3u8":
-            resource = (playlistData, nil, "public.m3u-playlist")
-        case "init.m4s":
-            resource = (nil, initRange, "public.mpeg-4")
-        case "segment":
-            let name = url.lastPathComponent.replacingOccurrences(of: ".m4s", with: "")
-            guard let index = Int(name), segments.indices.contains(index) else {
-                throw AppError.message("音频分片不存在")
-            }
-            let segment = segments[index]
-            resource = (nil, segment.offset...(segment.offset + segment.size - 1), "public.mpeg-4")
-        default:
-            throw AppError.message("未知播放资源")
-        }
-
-        let totalLength: Int64
-        if let data = resource.data {
-            totalLength = Int64(data.count)
-        } else if let range = resource.range {
-            totalLength = range.upperBound - range.lowerBound + 1
-        } else {
-            totalLength = 0
-        }
-
-        if let info = loadingRequest.contentInformationRequest {
-            info.contentType = resource.contentType
-            info.contentLength = totalLength
-            info.isByteRangeAccessSupported = true
-        }
-
-        guard let dataRequest = loadingRequest.dataRequest else { return }
-        let requestedOffset = dataRequest.requestedOffset
-        let length: Int64
-        if dataRequest.requestsAllDataToEndOfResource {
-            length = totalLength - requestedOffset
-        } else {
-            length = Int64(dataRequest.requestedLength)
-        }
-        guard length > 0, requestedOffset < totalLength else { return }
-        let endOffset = min(requestedOffset + length, totalLength)
-
-        if let data = resource.data {
-            dataRequest.respond(with: data.subdata(in: Int(requestedOffset)..<Int(endOffset)))
-        } else if let range = resource.range {
-            let chunk = try await fetchRange(start: range.lowerBound + requestedOffset,
-                                             end: range.lowerBound + endOffset - 1)
-            dataRequest.respond(with: chunk)
-        }
     }
 }
