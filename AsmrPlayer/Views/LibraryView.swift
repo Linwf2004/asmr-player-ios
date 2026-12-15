@@ -45,6 +45,7 @@ struct LibraryView: View {
                             }
                         }
                         .listStyle(.plain)
+                        .trackTabBarScroll()
                         .scrollContentBackground(.hidden)
                     }
                 } else {

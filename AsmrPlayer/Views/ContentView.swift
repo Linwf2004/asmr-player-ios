@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showPlayer = false
     @State private var wasBackgrounded = false
+    @StateObject private var tabBarController = TabBarMinimizeController()
 
     var body: some View {
         Group {
@@ -14,13 +15,13 @@ struct ContentView: View {
                 // accessory above it, Apple Music style. isEnabled hides
                 // the accessory pill entirely when nothing is playing.
                 tabView
-                    .tabBarMinimizeBehavior(.never) // System minimize never expands back on scroll-up in this layout; keep tab bar always expanded
+                    .tabBarMinimizeBehavior(tabBarController.forceExpanded ? .never : .onScrollDown)
                     .tabViewBottomAccessory(isEnabled: player.currentTrack != nil) {
                         MiniPlayerView(inBottomAccessory: true) { showPlayer = true }
                     }
             } else if #available(iOS 26.0, *) {
                 tabView
-                    .tabBarMinimizeBehavior(.never) // System minimize never expands back on scroll-up in this layout; keep tab bar always expanded
+                    .tabBarMinimizeBehavior(tabBarController.forceExpanded ? .never : .onScrollDown)
                     .tabViewBottomAccessory {
                         MiniPlayerView(inBottomAccessory: true) { showPlayer = true }
                     }
@@ -35,6 +36,7 @@ struct ContentView: View {
                 legacyTabView
             }
         }
+        .environmentObject(tabBarController)
         .background(AppBackground())
         .onAppear { player.startLiveActivityIfNeeded() }
         .onChange(of: scenePhase) { _, phase in
@@ -120,5 +122,68 @@ private struct LegacyMiniPlayerInset: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+
+/// The system .onScrollDown minimize behavior shrinks the tab bar but, in
+/// this layout (List inside NavigationStack + bottom accessory), never
+/// expands it again when the user scrolls back toward the top. So we track
+/// scroll direction ourselves and flip the behavior: scrolling back
+/// (finger down / offset shrinking) or near the top forces .never, which
+/// expands the bar; scrolling deeper (finger up) restores .onScrollDown so
+/// it can shrink again.
+final class TabBarMinimizeController: ObservableObject {
+    @Published private(set) var forceExpanded = true
+    private var accumulatedDelta: CGFloat = 0
+
+    func handleScroll(delta: CGFloat, offset: CGFloat) {
+        if offset <= 20 {
+            accumulatedDelta = 0
+            setForceExpanded(true)
+            return
+        }
+        accumulatedDelta += delta
+        if accumulatedDelta < -10 {
+            // Finger dragging down, back toward the top: expand.
+            accumulatedDelta = 0
+            setForceExpanded(true)
+        } else if accumulatedDelta > 30 {
+            // Finger pushing up, deeper into the list: allow shrink.
+            accumulatedDelta = 0
+            setForceExpanded(false)
+        }
+    }
+
+    private func setForceExpanded(_ value: Bool) {
+        if forceExpanded != value { forceExpanded = value }
+    }
+}
+
+/// Reports list scroll direction to TabBarMinimizeController (iOS 18+;
+/// earlier systems have no tab bar minimize behavior to manage).
+struct TabBarScrollTracker: ViewModifier {
+    @EnvironmentObject private var controller: TabBarMinimizeController
+    @State private var lastOffset: CGFloat?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y
+            } action: { _, newOffset in
+                if let lastOffset {
+                    controller.handleScroll(delta: newOffset - lastOffset, offset: newOffset)
+                }
+                lastOffset = newOffset
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func trackTabBarScroll() -> some View {
+        modifier(TabBarScrollTracker())
     }
 }
