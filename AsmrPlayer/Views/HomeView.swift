@@ -57,7 +57,6 @@ struct HomeView: View {
                 ForEach(categories, id: \.keyword) { category in
                     Button(category.name) {
                         selected = category.keyword
-                        orderIndex = 0
                         Task { await loadSelected() }
                     }
                     .buttonStyle(.bordered)
@@ -272,21 +271,44 @@ struct HomeView: View {
     private func load(keyword: String) async {
         isLoading = true
         defer { isLoading = false }
+        // Every open / category switch / refresh rotates sort order and
+        // start page by a persisted per-category batch counter, like
+        // 为你推荐, so category pages are not the same fixed batch.
+        let defaults = UserDefaults.standard
+        let batchKey = "categoryBatch-\(keyword)"
+        let batch = defaults.integer(forKey: batchKey) + 1
+        defaults.set(batch, forKey: batchKey)
+        orderIndex = batch
+        var startPage = 1 + (batch % 3)
+        let lastIDs = Set(defaults.stringArray(forKey: "lastCategoryIDs-\(keyword)") ?? [])
         do {
             let familiar = tasteProfile().familiar
-            var result = try await BilibiliService.shared.search(keyword: keyword, page: 1, order: currentOrder)
+            var result = try await BilibiliService.shared.search(keyword: keyword, page: startPage, order: currentOrder)
             var filtered = RelevanceFilter.filterForDiscovery(result.tracks, familiarAuthors: familiar)
-            var loadedPage = 1
-            // Filtering （充电/无关） thinned page 1: top up from page 2.
+            var loadedPage = startPage
+            // Too similar to the last batch shown for this category: shift a page.
+            let overlap = filtered.filter { lastIDs.contains($0.id) }.count
+            if !filtered.isEmpty, Double(overlap) / Double(filtered.count) > 0.6,
+               let shifted = try? await BilibiliService.shared.search(keyword: keyword, page: startPage + 1, order: currentOrder) {
+                let shiftedFiltered = RelevanceFilter.filterForDiscovery(shifted.tracks, familiarAuthors: familiar)
+                if !shiftedFiltered.isEmpty {
+                    result = shifted
+                    filtered = shiftedFiltered
+                    loadedPage = startPage + 1
+                    startPage += 1
+                }
+            }
+            // Filtering （充电/无关） thinned the page: top up from the next page.
             if filtered.count < 8, result.hasMore,
-               let extra = try? await BilibiliService.shared.search(keyword: keyword, page: 2, order: currentOrder) {
+               let extra = try? await BilibiliService.shared.search(keyword: keyword, page: loadedPage + 1, order: currentOrder) {
                 let known = Set(filtered.map(\.id))
                 filtered.append(contentsOf: RelevanceFilter
                     .filterForDiscovery(extra.tracks, familiarAuthors: familiar)
                     .filter { !known.contains($0.id) })
                 result = extra
-                loadedPage = 2
+                loadedPage += 1
             }
+            defaults.set(Array(filtered.prefix(40).map(\.id)), forKey: "lastCategoryIDs-\(keyword)")
             // A failed/empty refresh must not wipe the list already shown.
             guard !filtered.isEmpty || tracks.isEmpty else { return }
             tracks = filtered
