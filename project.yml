@@ -27,6 +27,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - audio
+        NSSupportsLiveActivities: true
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleURLTypes:
@@ -35,6 +36,9 @@ targets:
               - jingtingasmr
         UILaunchStoryboardName: LaunchScreen
         UIRequiresFullScreen: true
+    dependencies:
+      - target: AsmrPlayerWidget
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.linwf2004.asmrplayer
@@ -44,6 +48,31 @@ targets:
         ENABLE_PREVIEWS: NO
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
+
+  AsmrPlayerWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: AsmrPlayerWidget
+        excludes:
+          - "Info.plist"
+      - path: AsmrPlayer/LiveActivity/NowPlayingActivity.swift
+    info:
+      path: AsmrPlayerWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 静听 ASMR
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.linwf2004.asmrplayer.widget
+        PRODUCT_NAME: AsmrPlayerWidget
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_PREVIEWS: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        SKIP_INSTALL: YES
 
 schemes:
   AsmrPlayer:

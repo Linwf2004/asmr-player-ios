@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 import UIKit
+import ActivityKit
 
 /// Bilibili audio playback: background audio, lock-screen Now Playing,
 /// remote commands, queue, repeat/shuffle, rate, sleep timer with fade-out.
@@ -34,10 +35,20 @@ final class AudioPlayerManager: ObservableObject {
     private var currentStream: BilibiliService.AudioStream?
     private var hlsLoader: DashHLSLoader?
     private var statusObserver: NSKeyValueObservation?
+    private var liveActivity: Activity<NowPlayingAttributes>?
+    private var intentObservers: [NSObjectProtocol] = []
 
     init() {
         configureAudioSession()
         configureRemoteCommands()
+        intentObservers.append(NotificationCenter.default.addObserver(
+            forName: .asmrTogglePlayback, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.togglePlayPause() }
+        })
+        intentObservers.append(NotificationCenter.default.addObserver(
+            forName: .asmrNextTrack, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.next() }
+        })
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
             queue: .main
@@ -348,6 +359,7 @@ final class AudioPlayerManager: ObservableObject {
         guard let track = currentTrack else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped
+            endLiveActivity()
             return
         }
         var info: [String: Any] = [
@@ -369,6 +381,37 @@ final class AudioPlayerManager: ObservableObject {
         // Explicit playback state is what makes the Dynamic Island /
         // lock-screen Now Playing card tappable back into the app.
         MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
+        updateLiveActivity(track: track)
+    }
+
+    /// Our own Live Activity on the Dynamic Island / lock screen, replacing
+    /// the system Now Playing island presentation.
+    private func updateLiveActivity(track: Track) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let state = NowPlayingAttributes.ContentState(
+            title: track.title,
+            author: track.author,
+            isPlaying: isPlaying,
+            elapsed: currentTime,
+            duration: duration > 0 ? duration : Double(track.duration ?? 0),
+            updatedAt: Date()
+        )
+        let content = ActivityContent(state: state, staleDate: nil)
+        if let liveActivity {
+            Task { await liveActivity.update(content) }
+        } else {
+            liveActivity = try? Activity.request(
+                attributes: NowPlayingAttributes(),
+                content: content,
+                pushType: nil
+            )
+        }
+    }
+
+    func endLiveActivity() {
+        guard let liveActivity else { return }
+        self.liveActivity = nil
+        Task { await liveActivity.end(nil, dismissalPolicy: .immediate) }
     }
 
     private func loadArtwork(for track: Track) {

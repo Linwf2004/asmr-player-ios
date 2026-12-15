@@ -1,0 +1,40 @@
+import Foundation
+import ActivityKit
+import AppIntents
+
+/// Shared between the app and the widget extension: our own Live Activity
+/// replaces the system Now Playing Dynamic Island presentation.
+struct NowPlayingAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var title: String
+        var author: String
+        var isPlaying: Bool
+        var elapsed: Double
+        var duration: Double
+        var updatedAt: Date
+    }
+}
+
+extension Notification.Name {
+    static let asmrTogglePlayback = Notification.Name("asmr.togglePlayback")
+    static let asmrNextTrack = Notification.Name("asmr.nextTrack")
+}
+
+/// Interactive Live Activity buttons run this intent in the app process.
+struct TogglePlaybackIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "播放/暂停"
+
+    func perform() async throws -> some IntentResult {
+        NotificationCenter.default.post(name: .asmrTogglePlayback, object: nil)
+        return .result()
+    }
+}
+
+struct NextTrackIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "下一首"
+
+    func perform() async throws -> some IntentResult {
+        NotificationCenter.default.post(name: .asmrNextTrack, object: nil)
+        return .result()
+    }
+}
