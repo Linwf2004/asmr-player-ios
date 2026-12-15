@@ -6,15 +6,7 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker("收藏或历史", selection: $tab) {
-                    Text("收藏").tag(0)
-                    Text("历史").tag(1)
-                    Text("关注博主").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .padding()
-
+            Group {
                 if tab == 0 {
                     if library.favorites.isEmpty {
                         EmptyStateView(systemImage: "heart",
@@ -35,18 +27,7 @@ struct LibraryView: View {
                                     UpView(mid: up.mid, initialName: up.name)
                                 } label: {
                                     HStack(spacing: 12) {
-                                        AsyncImage(url: up.face) { phase in
-                                            switch phase {
-                                            case .success(let image):
-                                                image.resizable().scaledToFill()
-                                            default:
-                                                ZStack {
-                                                    Color.primary.opacity(0.08)
-                                                    Image(systemName: "person.fill")
-                                                        .foregroundStyle(.secondary)
-                                                }
-                                            }
-                                        }
+                                        CachedCoverImage(url: up.face, maxPixel: 132, placeholderIcon: "person.fill")
                                         .frame(width: 44, height: 44)
                                         .clipShape(Circle())
                                         VStack(alignment: .leading, spacing: 2) {
@@ -75,6 +56,15 @@ struct LibraryView: View {
                         TrackListView(tracks: library.history)
                     }
                 }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Picker("收藏或历史", selection: $tab) {
+                    Text("收藏").tag(0)
+                    Text("历史").tag(1)
+                    Text("关注博主").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding()
             }
             .navigationTitle("我的")
             .background(AppBackground())

@@ -12,14 +12,26 @@ final class AudioPlayerManager: ObservableObject {
     @Published private(set) var queue: [Track] = []
     @Published private(set) var isPlaying = false
     @Published private(set) var isLoading = false
-    @Published private(set) var currentTime: Double = 0
-    @Published private(set) var duration: Double = 0
+    /// Playback progress lives in its own observable so the 1s tick only
+    /// redraws PlayerView, not every list observing the player.
+    let progress = PlaybackProgress()
+    var currentTime: Double {
+        get { progress.currentTime }
+        set { progress.currentTime = newValue }
+    }
+    var duration: Double {
+        get { progress.duration }
+        set { progress.duration = newValue }
+    }
     @Published var rate: Float = 1.0
     @Published var repeatMode: RepeatMode = .all
     @Published var shuffle = false
     @Published private(set) var pages: [BiliPage] = []
     @Published private(set) var currentPage: BiliPage?
-    @Published private(set) var sleepRemaining: TimeInterval?
+    var sleepRemaining: TimeInterval? {
+        get { progress.sleepRemaining }
+        set { progress.sleepRemaining = newValue }
+    }
     @Published var errorMessage: String?
     /// Current track is a 充电 video playing its official preview segment;
     /// `duration` then reflects the preview length, not the full video.
@@ -40,6 +52,8 @@ final class AudioPlayerManager: ObservableObject {
     private var statusObserver: NSKeyValueObservation?
     private var liveActivity: Activity<NowPlayingAttributes>?
     private var activityUpdateTask: Task<Void, Never>?
+    private var lastActivityKey: String?
+    private var lastActivityElapsed: Double = -100
     private var coverDataCache: [String: Data] = [:]
     private var artworkLoading: Set<String> = []
     private var previewSkipCount = 0
@@ -85,14 +99,18 @@ final class AudioPlayerManager: ObservableObject {
             }
         })
         timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+            forInterval: CMTime(seconds: 1, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
             Task { @MainActor in
                 guard let self else { return }
-                self.currentTime = time.seconds.isFinite ? time.seconds : 0
+                let seconds = time.seconds.isFinite ? time.seconds : 0
+                if abs(seconds - self.currentTime) > 0.4 {
+                    self.currentTime = seconds
+                }
                 if let itemDuration = self.player.currentItem?.duration.seconds,
-                   itemDuration.isFinite, itemDuration > 0 {
+                   itemDuration.isFinite, itemDuration > 0,
+                   abs(itemDuration - self.duration) > 0.5 {
                     self.duration = itemDuration
                 }
                 self.updateSleepRemaining()
@@ -223,7 +241,11 @@ final class AudioPlayerManager: ObservableObject {
 
     private func updateSleepRemaining() {
         guard let sleepEndDate else { return }
-        sleepRemaining = max(0, sleepEndDate.timeIntervalSinceNow)
+        let remaining = max(0, sleepEndDate.timeIntervalSinceNow)
+        // Whole-second changes only; avoids republishing every tick.
+        if sleepRemaining.map({ Int($0) != Int(remaining) }) ?? true {
+            sleepRemaining = remaining
+        }
     }
 
     // MARK: - Loading
@@ -493,6 +515,16 @@ final class AudioPlayerManager: ObservableObject {
             isFavorite: track.map { isFavoriteProvider?($0) ?? false } ?? false,
             coverData: track.flatMap { coverDataCache[$0.id] }
         )
+        // Progress advances via the widget's timerInterval; only push an
+        // update when something visible actually changed (track, play
+        // state, favorite, cover, or a seek-sized elapsed jump).
+        let key = "\(state.title)|\(state.author)|\(state.isPlaying)|\(state.isFavorite)|\(state.coverData?.count ?? 0)|\(Int(state.duration))"
+        if liveActivity != nil, key == lastActivityKey,
+           abs(state.elapsed - lastActivityElapsed) < 2 {
+            return
+        }
+        lastActivityKey = key
+        lastActivityElapsed = state.elapsed
         let content = ActivityContent(state: state, staleDate: nil)
         if let liveActivity {
             // Serialize updates: concurrent update() calls can land out of
@@ -511,6 +543,7 @@ final class AudioPlayerManager: ObservableObject {
     func endLiveActivity() {
         guard let liveActivity else { return }
         self.liveActivity = nil
+        lastActivityKey = nil
         Task { await liveActivity.end(nil, dismissalPolicy: .immediate) }
     }
 
@@ -518,7 +551,7 @@ final class AudioPlayerManager: ObservableObject {
     /// so the cover thumbnail must fit in ~2.4 KB. Detailed Bilibili covers
     /// easily exceed that at 72px, so shrink size/quality adaptively instead
     /// of discarding the cover outright.
-    private static func thumbnailData(_ image: UIImage) -> Data? {
+    private nonisolated static func thumbnailData(_ image: UIImage) -> Data? {
         let attempts: [(side: CGFloat, quality: CGFloat)] = [
             (96, 0.5), (84, 0.45), (72, 0.5), (64, 0.45), (56, 0.4), (48, 0.35),
             (40, 0.3), (32, 0.25), (28, 0.18), (24, 0.12),
@@ -551,20 +584,18 @@ final class AudioPlayerManager: ObservableObject {
               let url = track.cover else { return }
         artworkLoading.insert(track.id)
         Task { [weak self] in
-            var request = URLRequest(url: url)
-            request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
-            request.setValue(BilibiliService.userAgent, forHTTPHeaderField: "User-Agent")
-            let image: UIImage? = await {
-                guard let (data, response) = try? await URLSession.shared.data(for: request),
-                      (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-                return UIImage(data: data)
-            }()
+            // Shared cover cache: small rendition, memory+disk cached,
+            // downsampled off the main thread.
+            let image = await CoverImageCache.shared.image(url: url, maxPixel: 288)
+            let thumb: Data? = await Task.detached(priority: .utility) {
+                image.flatMap { Self.thumbnailData($0) }
+            }.value
             await MainActor.run {
                 guard let self else { return }
                 self.artworkLoading.remove(track.id)
                 guard let image else { return }
                 self.artworkCache[track.id] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                if let thumb = Self.thumbnailData(image) {
+                if let thumb {
                     self.coverDataCache[track.id] = thumb
                 }
                 if self.currentTrack?.id == track.id {
@@ -573,4 +604,14 @@ final class AudioPlayerManager: ObservableObject {
             }
         }
     }
+}
+
+
+/// High-frequency playback state, isolated from AudioPlayerManager so
+/// progress ticks don't invalidate lists/mini player observing the player.
+@MainActor
+final class PlaybackProgress: ObservableObject {
+    @Published var currentTime: Double = 0
+    @Published var duration: Double = 0
+    @Published var sleepRemaining: TimeInterval?
 }

@@ -18,6 +18,7 @@ struct AsmrPlayerApp: App {
                     }
                 }
                 .environmentObject(player)
+                .environmentObject(player.progress)
                 .environmentObject(library)
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
                 .tint(Color(red: 0.62, green: 0.55, blue: 0.95))

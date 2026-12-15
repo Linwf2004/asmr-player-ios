@@ -62,18 +62,7 @@ struct UpView: View {
     private var header: some View {
         VStack(spacing: 10) {
             HStack(spacing: 14) {
-                AsyncImage(url: profile?.face) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        ZStack {
-                            Color.primary.opacity(0.08)
-                            Image(systemName: "person.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                CachedCoverImage(url: profile?.face, maxPixel: 192, placeholderIcon: "person.fill")
                 .frame(width: 64, height: 64)
                 .clipShape(Circle())
 

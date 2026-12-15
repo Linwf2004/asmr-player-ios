@@ -23,19 +23,24 @@ final class LibraryStore: ObservableObject {
         followedUpsURL = dir.appendingPathComponent("followed-ups.json")
         audioQuality = AudioQuality(rawValue: UserDefaults.standard.string(forKey: "audioQuality") ?? "") ?? .highest
         favorites = Self.load(from: favoritesURL)
+        favoriteIDs = Set(favorites.map(\.id))
         history = Self.load(from: historyURL)
         followedUps = Self.loadUps(from: followedUpsURL)
     }
 
+    private var favoriteIDs: Set<String> = []
+
     func isFavorite(_ track: Track) -> Bool {
-        favorites.contains { $0.id == track.id }
+        favoriteIDs.contains(track.id)
     }
 
     func toggleFavorite(_ track: Track) {
         if isFavorite(track) {
             favorites.removeAll { $0.id == track.id }
+            favoriteIDs.remove(track.id)
         } else {
             favorites.insert(track, at: 0)
+            favoriteIDs.insert(track.id)
         }
         Self.save(favorites, to: favoritesURL)
     }
@@ -84,12 +89,16 @@ final class LibraryStore: ObservableObject {
     }
 
     private static func saveUps(_ ups: [UpProfile], to url: URL) {
-        guard let data = try? JSONEncoder().encode(ups) else { return }
-        try? data.write(to: url, options: .atomic)
+        Task.detached(priority: .utility) {
+            guard let data = try? JSONEncoder().encode(ups) else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     private static func save(_ tracks: [Track], to url: URL) {
-        guard let data = try? JSONEncoder().encode(tracks) else { return }
-        try? data.write(to: url, options: .atomic)
+        Task.detached(priority: .utility) {
+            guard let data = try? JSONEncoder().encode(tracks) else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
 }

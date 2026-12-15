@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlayerView: View {
     @EnvironmentObject private var player: AudioPlayerManager
+    @EnvironmentObject private var progress: PlaybackProgress
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
 
@@ -52,19 +53,7 @@ struct PlayerView: View {
         Color.clear
             .aspectRatio(16 / 10, contentMode: .fit)
             .overlay {
-                AsyncImage(url: player.currentTrack?.cover) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        ZStack {
-                            Color.primary.opacity(0.08)
-                            Image(systemName: "moon.zzz.fill")
-                                .font(.system(size: 56))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                CachedCoverImage(url: player.currentTrack?.cover, maxPixel: 900)
             }
             .clipShape(RoundedRectangle(cornerRadius: 16))
     }
@@ -122,14 +111,14 @@ struct PlayerView: View {
         VStack(spacing: 4) {
             Slider(
                 value: Binding(
-                    get: { scrubbing ? scrubValue : player.currentTime },
+                    get: { scrubbing ? scrubValue : progress.currentTime },
                     set: { scrubValue = $0 }
                 ),
-                in: 0...max(player.duration, 1),
+                in: 0...max(progress.duration, 1),
                 onEditingChanged: { editing in
                     if editing {
                         scrubbing = true
-                        scrubValue = player.currentTime
+                        scrubValue = progress.currentTime
                     } else {
                         scrubbing = false
                         player.seek(to: scrubValue)
@@ -137,9 +126,9 @@ struct PlayerView: View {
                 }
             )
             HStack {
-                Text(Track.formatTime(scrubbing ? scrubValue : player.currentTime))
+                Text(Track.formatTime(scrubbing ? scrubValue : progress.currentTime))
                 Spacer()
-                Text(Track.formatTime(player.duration))
+                Text(Track.formatTime(progress.duration))
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
@@ -230,7 +219,7 @@ struct PlayerView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(.bordered)
-            .tint(player.sleepRemaining == nil ? .gray : Color(red: 0.62, green: 0.55, blue: 0.95))
+            .tint(progress.sleepRemaining == nil ? .gray : Color(red: 0.62, green: 0.55, blue: 0.95))
 
             if let track = player.currentTrack {
                 Button {
@@ -245,7 +234,7 @@ struct PlayerView: View {
     }
 
     private var sleepLabel: String {
-        guard let remaining = player.sleepRemaining else { return "定时" }
+        guard let remaining = progress.sleepRemaining else { return "定时" }
         return Track.formatTime(remaining)
     }
 

@@ -10,14 +10,7 @@ struct MiniPlayerView: View {
     var body: some View {
         if let track = player.currentTrack {
             HStack(spacing: 12) {
-                AsyncImage(url: track.cover) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        Color.primary.opacity(0.08)
-                    }
-                }
+                CachedCoverImage(url: track.cover, maxPixel: 144)
                 .frame(width: 48, height: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 

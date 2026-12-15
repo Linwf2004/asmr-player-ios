@@ -39,56 +39,63 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(categories, id: \.keyword) { category in
-                            Button(category.name) {
-                                selected = category.keyword
-                                orderIndex = 0
-                                Task { await loadSelected() }
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(selected == category.keyword
-                                  ? Color(red: 0.62, green: 0.55, blue: 0.95)
-                                  : Color.primary.opacity(0.12))
-                            .foregroundStyle(selected == category.keyword ? .white : .primary)
-                        }
+            content
+                .safeAreaInset(edge: .top, spacing: 0) { categoryBar }
+                .navigationTitle("静听 ASMR")
+                .background(AppBackground())
+                .task {
+                    if tracks.isEmpty {
+                        await loadSelected()
                     }
-                    .padding(.horizontal)
-                    .padding(.vertical, 10)
                 }
+        }
+    }
 
-                if isLoading, tracks.isEmpty {
-                    Spacer()
-                    ProgressView("正在找助眠音频…")
-                    Spacer()
-                } else if let errorMessage, tracks.isEmpty {
-                    EmptyStateView(systemImage: "wifi.exclamationmark",
-                                   title: "加载失败",
-                                   message: errorMessage)
-                    Button("重试") { Task { await loadSelected() } }
-                        .buttonStyle(.borderedProminent)
-                        .padding(.bottom, 24)
-                } else if tracks.isEmpty {
-                    EmptyStateView(systemImage: "moon.zzz",
-                                   title: "没有结果",
-                                   message: "换个分类试试")
-                } else {
-                    TrackListView(tracks: tracks,
-                                  isLoadingMore: isLoadingMore,
-                                  hasMore: hasMore,
-                                  onRefresh: { await refresh() }) {
-                        Task { await loadMore() }
+    private var categoryBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(categories, id: \.keyword) { category in
+                    Button(category.name) {
+                        selected = category.keyword
+                        orderIndex = 0
+                        Task { await loadSelected() }
                     }
+                    .buttonStyle(.bordered)
+                    .tint(selected == category.keyword
+                          ? Color(red: 0.62, green: 0.55, blue: 0.95)
+                          : Color.primary.opacity(0.12))
+                    .foregroundStyle(selected == category.keyword ? .white : .primary)
                 }
             }
-            .navigationTitle("静听 ASMR")
-            .background(AppBackground())
-            .task {
-                if tracks.isEmpty {
-                    await loadSelected()
-                }
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if isLoading, tracks.isEmpty {
+            ProgressView("正在找助眠音频…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let errorMessage, tracks.isEmpty {
+            VStack {
+                EmptyStateView(systemImage: "wifi.exclamationmark",
+                               title: "加载失败",
+                               message: errorMessage)
+                Button("重试") { Task { await loadSelected() } }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.bottom, 24)
+            }
+        } else if tracks.isEmpty {
+            EmptyStateView(systemImage: "moon.zzz",
+                           title: "没有结果",
+                           message: "换个分类试试")
+        } else {
+            TrackListView(tracks: tracks,
+                          isLoadingMore: isLoadingMore,
+                          hasMore: hasMore,
+                          onRefresh: { await refresh() }) {
+                Task { await loadMore() }
             }
         }
     }

@@ -28,6 +28,7 @@ targets:
         UIBackgroundModes:
           - audio
         NSSupportsLiveActivities: true
+        CADisableMinimumFrameDurationOnPhone: true
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleURLTypes:

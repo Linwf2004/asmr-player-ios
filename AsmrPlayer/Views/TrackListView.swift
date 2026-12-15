@@ -1,25 +1,19 @@
 import SwiftUI
 
-struct TrackRowView: View {
+struct TrackRowView: View, Equatable {
     let track: Track
     var isCurrent: Bool = false
+    var isFavorite: Bool = false
+    var onToggleFavorite: () -> Void = {}
 
-    @EnvironmentObject private var library: LibraryStore
+    static func == (lhs: TrackRowView, rhs: TrackRowView) -> Bool {
+        lhs.track == rhs.track && lhs.isCurrent == rhs.isCurrent
+            && lhs.isFavorite == rhs.isFavorite
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImage(url: track.cover) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                default:
-                    ZStack {
-                        Color.primary.opacity(0.08)
-                        Image(systemName: "moon.zzz.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
+            CachedCoverImage(url: track.cover, maxPixel: 288)
             .frame(width: 96, height: 60)
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
@@ -51,11 +45,9 @@ struct TrackRowView: View {
 
             Spacer(minLength: 0)
 
-            Button {
-                library.toggleFavorite(track)
-            } label: {
-                Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
-                    .foregroundStyle(library.isFavorite(track) ? .pink : .secondary)
+            Button(action: onToggleFavorite) {
+                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .foregroundStyle(isFavorite ? .pink : .secondary)
             }
             .buttonStyle(.plain)
         }
@@ -99,7 +91,12 @@ struct TrackListView: View {
     private var list: some View {
         List {
             ForEach(tracks) { track in
-                TrackRowView(track: track, isCurrent: player.currentTrack?.id == track.id)
+                TrackRowView(track: track,
+                             isCurrent: player.currentTrack?.id == track.id,
+                             isFavorite: library.isFavorite(track)) {
+                    library.toggleFavorite(track)
+                }
+                .equatable()
                     .listRowBackground(Color.clear)
                     .onTapGesture {
                         // 充电 videos play their official preview segment.
