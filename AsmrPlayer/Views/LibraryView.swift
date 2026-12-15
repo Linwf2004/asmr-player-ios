@@ -66,7 +66,7 @@ struct LibraryView: View {
                 }
                 .pickerStyle(.segmented)
                 .padding()
-                .background(.ultraThinMaterial)
+                .background { AppBackground() }
                 .overlay(alignment: .bottom) { Divider() }
             }
             .navigationTitle("我的")

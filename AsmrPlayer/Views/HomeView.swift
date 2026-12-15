@@ -72,7 +72,7 @@ struct HomeView: View {
         }
         // Opaque material so list rows don't show through the bar
         // while scrolling underneath it.
-        .background(.ultraThinMaterial)
+        .background { AppBackground() }
         .overlay(alignment: .bottom) { Divider() }
     }
 
