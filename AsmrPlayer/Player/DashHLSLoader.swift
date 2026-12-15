@@ -44,18 +44,27 @@ final class DashHLSLoader: NSObject, AVAssetResourceLoaderDelegate {
     }
 
     private func makePlaylist() -> String {
+        // Segments must be real https URLs: AVFoundation refuses HLS media
+        // segments on a custom scheme (CoreMediaErrorDomain -12881,
+        // "custom url not redirect"). Only the playlist itself is served
+        // through the resource loader; init/segments use EXT-X-BYTERANGE
+        // against the Bilibili CDN file directly (CDN allows AVPlayer's
+        // user agent without a Referer).
         let target = Int(ceil(segments.map(\.duration).max() ?? 6))
+        let initLength = initRange.upperBound - initRange.lowerBound + 1
         var lines = [
             "#EXTM3U",
             "#EXT-X-VERSION:7",
             "#EXT-X-TARGETDURATION:\(max(target, 1))",
             "#EXT-X-MEDIA-SEQUENCE:0",
             "#EXT-X-PLAYLIST-TYPE:VOD",
-            "#EXT-X-MAP:URI=\"asmrhls://init.m4s\""
+            "#EXT-X-INDEPENDENT-SEGMENTS",
+            "#EXT-X-MAP:URI=\"\(remoteURL.absoluteString)\",BYTERANGE=\"\(initLength)@\(initRange.lowerBound)\""
         ]
-        for (index, segment) in segments.enumerated() {
+        for segment in segments {
             lines.append(String(format: "#EXTINF:%.3f,", segment.duration))
-            lines.append("asmrhls://segment/\(index).m4s")
+            lines.append("#EXT-X-BYTERANGE:\(segment.size)@\(segment.offset)")
+            lines.append(remoteURL.absoluteString)
         }
         lines.append("#EXT-X-ENDLIST")
         return lines.joined(separator: "\n") + "\n"
