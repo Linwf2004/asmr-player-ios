@@ -25,12 +25,14 @@ struct ContentView: View {
                         MiniPlayerView(inBottomAccessory: true) { showPlayer = true }
                     }
             } else {
-                // Pre-Liquid-Glass fallback: mini player pinned above the
-                // tab bar with a material background.
-                tabView
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        MiniPlayerView { showPlayer = true }
-                    }
+                // Pre-Liquid-Glass fallback. The inset must live on each
+                // tab's content, not on the TabView itself: a bottom
+                // safeAreaInset on TabView lands inside the tab bar area
+                // and the mini player covers the tab bar. On tab content
+                // the bottom safe area sits above the tab bar, so the
+                // player floats above it and scroll content is inset
+                // automatically.
+                legacyTabView
             }
         }
         .background(AppBackground())
@@ -77,6 +79,46 @@ struct ContentView: View {
                 .tabItem { Label("我的", systemImage: "heart.fill") }
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape.fill") }
+        }
+    }
+
+    /// Pre-iOS 26 tab view: same tabs, each with the mini player inset
+    /// above the tab bar. MiniPlayerView carries its own 6pt bottom
+    /// padding, which becomes the gap above the tab bar.
+    private var legacyTabView: some View {
+        TabView {
+            HomeView()
+                .modifier(LegacyMiniPlayerInset(showPlayer: $showPlayer))
+                .tabItem { Label("首页", systemImage: "moon.zzz.fill") }
+            SearchView()
+                .modifier(LegacyMiniPlayerInset(showPlayer: $showPlayer))
+                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+            LibraryView()
+                .modifier(LegacyMiniPlayerInset(showPlayer: $showPlayer))
+                .tabItem { Label("我的", systemImage: "heart.fill") }
+            SettingsView()
+                .modifier(LegacyMiniPlayerInset(showPlayer: $showPlayer))
+                .tabItem { Label("设置", systemImage: "gearshape.fill") }
+        }
+    }
+}
+
+/// Bottom safe-area inset hosting the mini player inside a tab's content
+/// (pre-iOS 26 only). Applied only while a track exists so no blank space
+/// is reserved when nothing is playing; scroll views get their bottom
+/// content inset from the safe area automatically.
+private struct LegacyMiniPlayerInset: ViewModifier {
+    @EnvironmentObject private var player: AudioPlayerManager
+    @Binding var showPlayer: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if player.currentTrack != nil {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                MiniPlayerView { showPlayer = true }
+            }
+        } else {
+            content
         }
     }
 }
