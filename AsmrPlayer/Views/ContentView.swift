@@ -34,6 +34,7 @@ struct ContentView: View {
             }
         }
         .background(AppBackground())
+        .onAppear { player.startLiveActivityIfNeeded() }
         .onChange(of: scenePhase) { _, phase in
             // Tapping the Dynamic Island / lock-screen Now Playing just
             // foregrounds the app; land on the player page like Apple Music.

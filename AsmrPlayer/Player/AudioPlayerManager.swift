@@ -46,6 +46,19 @@ final class AudioPlayerManager: ObservableObject {
         configureAudioSession()
         configureRemoteCommands()
         intentObservers.append(NotificationCenter.default.addObserver(
+            forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            // Best effort: end the Live Activity when the app is killed.
+            // (If the app is suspended when swiped away, iOS may not deliver
+            // this; the activity then goes stale on its own.)
+            guard let activity = self?.liveActivity else { return }
+            let semaphore = DispatchSemaphore(value: 0)
+            Task {
+                await activity.end(nil, dismissalPolicy: .immediate)
+                semaphore.signal()
+            }
+            _ = semaphore.wait(timeout: .now() + 2)
+        })
+        intentObservers.append(NotificationCenter.default.addObserver(
             forName: .asmrTogglePlayback, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.togglePlayPause() }
         })
@@ -378,26 +391,32 @@ final class AudioPlayerManager: ObservableObject {
         // replaces it. Remote commands stay enabled for AirPods etc.
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
-        guard let track = currentTrack else {
-            endLiveActivity()
-            return
+        if let track = currentTrack {
+            updateLiveActivity(track: track)
+        } else {
+            updateLiveActivity(track: nil)
         }
-        updateLiveActivity(track: track)
     }
 
     /// Our own Live Activity on the Dynamic Island / lock screen, replacing
     /// the system Now Playing island presentation.
-    private func updateLiveActivity(track: Track) {
+    /// Start the Live Activity as soon as the app opens (placeholder state
+    /// until a track plays); it ends when the app is terminated.
+    func startLiveActivityIfNeeded() {
+        updateNowPlaying()
+    }
+
+    private func updateLiveActivity(track: Track?) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let state = NowPlayingAttributes.ContentState(
-            title: track.title,
-            author: track.author,
-            isPlaying: isPlaying,
-            elapsed: currentTime,
-            duration: duration > 0 ? duration : Double(track.duration ?? 0),
+            title: track?.title ?? "静听 ASMR",
+            author: track?.author ?? "选一首开始助眠",
+            isPlaying: track != nil && isPlaying,
+            elapsed: track == nil ? 0 : currentTime,
+            duration: track == nil ? 0 : (duration > 0 ? duration : Double(track?.duration ?? 0)),
             updatedAt: Date(),
-            isFavorite: isFavoriteProvider?(track) ?? false,
-            coverData: coverDataCache[track.id]
+            isFavorite: track.map { isFavoriteProvider?($0) ?? false } ?? false,
+            coverData: track.flatMap { coverDataCache[$0.id] }
         )
         let content = ActivityContent(state: state, staleDate: nil)
         if let liveActivity {
