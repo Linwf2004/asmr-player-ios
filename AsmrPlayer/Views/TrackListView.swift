@@ -134,7 +134,6 @@ struct TrackListView: View {
             }
         }
         .listStyle(.plain)
-        .trackTabBarScroll()
         .scrollContentBackground(.hidden)
     }
 }
