@@ -14,7 +14,7 @@ struct NowPlayingLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: NowPlayingAttributes.self) { context in
             // Lock screen / banner presentation.
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 HStack(spacing: 14) {
                     artwork(context.state, size: 56)
                     VStack(alignment: .leading, spacing: 4) {
@@ -39,7 +39,7 @@ struct NowPlayingLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    artwork(context.state, size: 64)
+                    artwork(context.state, size: 56)
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
@@ -55,15 +55,16 @@ struct NowPlayingLiveActivity: Widget {
                     // Fixed height matching the artwork keeps the expanded
                     // island from resizing between states; leading padding
                     // shifts the title right to give the cover more room.
-                    .frame(height: 64, alignment: .leading)
+                    .frame(height: 56, alignment: .leading)
                     .padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 5) {
                         progress(context.state)
                         controls(context.state)
                     }
                     .padding(.horizontal, 4)
+                    .padding(.bottom, 2)
                 }
             } compactLeading: {
                 Image(systemName: "moon.zzz.fill")
@@ -111,7 +112,7 @@ struct NowPlayingLiveActivity: Widget {
             .buttonStyle(.plain)
             Button(intent: TogglePlaybackIntent()) {
                 Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title)
+                    .font(.title2)
             }
             .buttonStyle(.plain)
             Button(intent: NextTrackIntent()) {
@@ -127,7 +128,7 @@ struct NowPlayingLiveActivity: Widget {
             .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 44)
+        .frame(height: 38)
         .foregroundStyle(.primary)
     }
 
