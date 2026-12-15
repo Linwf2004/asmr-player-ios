@@ -118,19 +118,47 @@ actor BilibiliService {
         let stat: RelationStatResponse = try await get(components.url!, referer: "https://space.bilibili.com/\(mid)")
         return UpProfile(mid: mid,
                          name: data.name ?? "未知UP主",
-                         faceURL: data.face,
+                         faceURL: data.face.map { $0.hasPrefix("http://") ? "https://" + $0.dropFirst(7) : $0 },
                          sign: data.sign,
                          follower: stat.data?.follower ?? 0,
                          following: stat.data?.following ?? 0)
     }
 
-    func upVideos(mid: Int64, page: Int = 1, order: UpVideoOrder = .pubdate) async throws -> SearchPage {
-        let params: [String: String] = [
+    func upVideos(mid: Int64, page: Int = 1, order: UpVideoOrder = .pubdate,
+                  authorName: String? = nil) async throws -> SearchPage {
+        do {
+            return try await arcSearch(mid: mid, page: page, order: order, withDmParams: false)
+        } catch {
+            // 412 / -352 risk control: refresh buvid cookies and retry with
+            // the dm_img fingerprint params the web space page sends.
+            buvidCookie = nil
+            do {
+                return try await arcSearch(mid: mid, page: page, order: order, withDmParams: true)
+            } catch {
+                // Last resort: keyword search filtered to this UP主.
+                guard page == 1, let authorName, !authorName.isEmpty else { throw error }
+                let result = try await search(keyword: authorName, page: 1, pageSize: 50)
+                let mine = result.tracks.filter { $0.authorMid == mid }
+                guard !mine.isEmpty else { throw error }
+                return SearchPage(tracks: mine, page: 1, hasMore: false)
+            }
+        }
+    }
+
+    private func arcSearch(mid: Int64, page: Int, order: UpVideoOrder,
+                           withDmParams: Bool) async throws -> SearchPage {
+        var params: [String: String] = [
             "mid": String(mid),
             "pn": String(page),
             "ps": "30",
             "order": order.rawValue
         ]
+        if withDmParams {
+            params["dm_img_list"] = "[]"
+            params["dm_img_str"] = Data("WebGL 1.0".utf8).base64EncodedString()
+            params["dm_cover_img_str"] = Data("ANGLE".utf8).base64EncodedString()
+            params["dm_img_inter"] = "{\"ds\":[],\"wh\":[0,0,0],\"of\":[0,0,0]}"
+        }
         let url = try await signedURL(path: "/x/space/wbi/arc/search", params: params)
         let response: ArcSearchResponse = try await get(url, referer: "https://space.bilibili.com/\(mid)/video")
         guard response.code == 0, let data = response.data else {

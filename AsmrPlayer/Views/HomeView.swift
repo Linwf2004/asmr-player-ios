@@ -46,11 +46,11 @@ struct HomeView: View {
                     .padding(.vertical, 10)
                 }
 
-                if isLoading {
+                if isLoading, tracks.isEmpty {
                     Spacer()
                     ProgressView("正在找助眠音频…")
                     Spacer()
-                } else if let errorMessage {
+                } else if let errorMessage, tracks.isEmpty {
                     EmptyStateView(systemImage: "wifi.exclamationmark",
                                    title: "加载失败",
                                    message: errorMessage)
@@ -84,16 +84,20 @@ struct HomeView: View {
 
     private func load(keyword: String) async {
         isLoading = true
-        errorMessage = nil
+        defer { isLoading = false }
         do {
             let result = try await BilibiliService.shared.search(keyword: keyword, page: 1)
             tracks = result.tracks
             page = 1
             hasMore = result.hasMore
+            errorMessage = nil
+        } catch is CancellationError {
+            // Pull-to-refresh / view updates cancel in-flight loads; not an error.
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            if tracks.isEmpty {
+                errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
         }
-        isLoading = false
     }
 
     private func loadMore() async {

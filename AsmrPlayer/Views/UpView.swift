@@ -135,13 +135,14 @@ struct UpView: View {
         defer { isLoading = false }
         do {
             async let profileTask = BilibiliService.shared.upProfile(mid: mid)
-            async let videosTask = BilibiliService.shared.upVideos(mid: mid, page: 1, order: order)
+            async let videosTask = BilibiliService.shared.upVideos(mid: mid, page: 1, order: order, authorName: initialName)
             profile = try await profileTask
             let videos = try await videosTask
             tracks = videos.tracks
             page = 1
             hasMore = videos.hasMore
             errorMessage = nil
+        } catch is CancellationError {
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -151,11 +152,12 @@ struct UpView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            let videos = try await BilibiliService.shared.upVideos(mid: mid, page: 1, order: order)
+            let videos = try await BilibiliService.shared.upVideos(mid: mid, page: 1, order: order, authorName: initialName)
             tracks = videos.tracks
             page = 1
             hasMore = videos.hasMore
             errorMessage = nil
+        } catch is CancellationError {
         } catch {
             errorMessage = error.localizedDescription
         }

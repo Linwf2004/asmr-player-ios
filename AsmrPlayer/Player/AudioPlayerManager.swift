@@ -356,62 +356,16 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func updateNowPlaying() {
+        // Intentionally do not publish MPNowPlayingInfo: that is what drives
+        // the system Dynamic Island / lock-screen card, and our Live Activity
+        // replaces it. Remote commands stay enabled for AirPods etc.
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
         guard let track = currentTrack else {
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-            MPNowPlayingInfoCenter.default().playbackState = .stopped
             endLiveActivity()
             return
         }
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: track.title,
-            MPMediaItemPropertyArtist: track.author,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0,
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(rate),
-            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
-            MPNowPlayingInfoPropertyIsLiveStream: false
-        ]
-        if duration > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = duration
-        }
-        if let artwork = artworkCache[track.id] {
-            info[MPMediaItemPropertyArtwork] = artwork
-        }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        // Explicit playback state is what makes the Dynamic Island /
-        // lock-screen Now Playing card tappable back into the app.
-        MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
         updateLiveActivity(track: track)
-    }
-
-    /// Our own Live Activity on the Dynamic Island / lock screen, replacing
-    /// the system Now Playing island presentation.
-    private func updateLiveActivity(track: Track) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let state = NowPlayingAttributes.ContentState(
-            title: track.title,
-            author: track.author,
-            isPlaying: isPlaying,
-            elapsed: currentTime,
-            duration: duration > 0 ? duration : Double(track.duration ?? 0),
-            updatedAt: Date()
-        )
-        let content = ActivityContent(state: state, staleDate: nil)
-        if let liveActivity {
-            Task { await liveActivity.update(content) }
-        } else {
-            liveActivity = try? Activity.request(
-                attributes: NowPlayingAttributes(),
-                content: content,
-                pushType: nil
-            )
-        }
-    }
-
-    func endLiveActivity() {
-        guard let liveActivity else { return }
-        self.liveActivity = nil
-        Task { await liveActivity.end(nil, dismissalPolicy: .immediate) }
     }
 
     private func loadArtwork(for track: Track) {
