@@ -14,19 +14,21 @@ struct NowPlayingLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: NowPlayingAttributes.self) { context in
             // Lock screen / banner presentation.
-            HStack(spacing: 12) {
-                artwork
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(context.state.title)
-                        .font(.subheadline.bold())
-                        .lineLimit(1)
-                    Text(context.state.author)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    progress(context.state)
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    artwork
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(context.state.title)
+                            .font(.subheadline.bold())
+                            .lineLimit(1)
+                        Text(context.state.author)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                progress(context.state)
                 controls(context.state)
             }
             .padding()
@@ -50,13 +52,12 @@ struct NowPlayingLiveActivity: Widget {
                             .lineLimit(1)
                     }
                 }
-                DynamicIslandExpandedRegion(.trailing) {
-                    controls(context.state)
-                        .padding(.trailing, 4)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    progress(context.state)
-                        .padding(.horizontal, 4)
+                    VStack(spacing: 8) {
+                        progress(context.state)
+                        controls(context.state)
+                    }
+                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
                 Image(systemName: "moon.zzz.fill")
@@ -86,18 +87,24 @@ struct NowPlayingLiveActivity: Widget {
     }
 
     private func controls(_ state: NowPlayingAttributes.ContentState) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 36) {
+            Button(intent: PreviousTrackIntent()) {
+                Image(systemName: "backward.fill")
+                    .font(.title3)
+            }
+            .buttonStyle(.plain)
             Button(intent: TogglePlaybackIntent()) {
                 Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title3)
+                    .font(.title)
             }
             .buttonStyle(.plain)
             Button(intent: NextTrackIntent()) {
                 Image(systemName: "forward.fill")
-                    .font(.body)
+                    .font(.title3)
             }
             .buttonStyle(.plain)
         }
+        .frame(maxWidth: .infinity)
         .foregroundStyle(.primary)
     }
 

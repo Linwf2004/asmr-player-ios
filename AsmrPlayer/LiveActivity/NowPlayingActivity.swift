@@ -18,6 +18,7 @@ struct NowPlayingAttributes: ActivityAttributes {
 extension Notification.Name {
     static let asmrTogglePlayback = Notification.Name("asmr.togglePlayback")
     static let asmrNextTrack = Notification.Name("asmr.nextTrack")
+    static let asmrPreviousTrack = Notification.Name("asmr.previousTrack")
 }
 
 /// Interactive Live Activity buttons run this intent in the app process.
@@ -35,6 +36,15 @@ struct NextTrackIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         NotificationCenter.default.post(name: .asmrNextTrack, object: nil)
+        return .result()
+    }
+}
+
+struct PreviousTrackIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "上一首"
+
+    func perform() async throws -> some IntentResult {
+        NotificationCenter.default.post(name: .asmrPreviousTrack, object: nil)
         return .result()
     }
 }

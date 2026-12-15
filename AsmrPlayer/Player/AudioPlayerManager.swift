@@ -49,6 +49,10 @@ final class AudioPlayerManager: ObservableObject {
             forName: .asmrNextTrack, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.next() }
         })
+        intentObservers.append(NotificationCenter.default.addObserver(
+            forName: .asmrPreviousTrack, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.previous() }
+        })
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
             queue: .main
@@ -366,6 +370,36 @@ final class AudioPlayerManager: ObservableObject {
             return
         }
         updateLiveActivity(track: track)
+    }
+
+    /// Our own Live Activity on the Dynamic Island / lock screen, replacing
+    /// the system Now Playing island presentation.
+    private func updateLiveActivity(track: Track) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let state = NowPlayingAttributes.ContentState(
+            title: track.title,
+            author: track.author,
+            isPlaying: isPlaying,
+            elapsed: currentTime,
+            duration: duration > 0 ? duration : Double(track.duration ?? 0),
+            updatedAt: Date()
+        )
+        let content = ActivityContent(state: state, staleDate: nil)
+        if let liveActivity {
+            Task { await liveActivity.update(content) }
+        } else {
+            liveActivity = try? Activity.request(
+                attributes: NowPlayingAttributes(),
+                content: content,
+                pushType: nil
+            )
+        }
+    }
+
+    func endLiveActivity() {
+        guard let liveActivity else { return }
+        self.liveActivity = nil
+        Task { await liveActivity.end(nil, dismissalPolicy: .immediate) }
     }
 
     private func loadArtwork(for track: Track) {
