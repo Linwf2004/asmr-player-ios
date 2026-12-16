@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 import UIKit
-import ActivityKit
+@_weakLinked import ActivityKit
 
 /// Bilibili audio playback: background audio, lock-screen Now Playing,
 /// remote commands, queue, repeat/shuffle, rate, sleep timer with fade-out.

@@ -1,6 +1,6 @@
 import Foundation
-import ActivityKit
-import AppIntents
+@_weakLinked import ActivityKit
+@_weakLinked import AppIntents
 
 /// Shared between the app and the widget extension: our own Live Activity
 /// replaces the system Now Playing Dynamic Island presentation.
