@@ -6,41 +6,10 @@ import AppIntents
 @main
 struct AsmrPlayerWidgetBundle: WidgetBundle {
     var body: some Widget {
-        if #available(iOS 16.1, *) {
-            NowPlayingLiveActivity()
-        } else {
-            // iOS 15: no Live Activities; a plain static widget keeps the
-            // extension valid. Lock-screen controls use Now Playing.
-            PlaceholderWidget()
-        }
-    }
-}
-
-struct PlaceholderEntry: TimelineEntry { let date = Date() }
-
-struct PlaceholderProvider: TimelineProvider {
-    func placeholder(in context: Context) -> PlaceholderEntry { PlaceholderEntry() }
-    func getSnapshot(in context: Context, completion: @escaping (PlaceholderEntry) -> Void) {
-        completion(PlaceholderEntry())
-    }
-    func getTimeline(in context: Context, completion: @escaping (Timeline<PlaceholderEntry>) -> Void) {
-        completion(Timeline(entries: [PlaceholderEntry()], policy: .never))
-    }
-}
-
-struct PlaceholderWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "AsmrPlayerPlaceholder", provider: PlaceholderProvider()) { _ in
-            VStack(spacing: 6) {
-                Image(systemName: "moon.zzz.fill")
-                    .foregroundStyle(Color(red: 0.62, green: 0.55, blue: 0.95))
-                Text("静听 ASMR").font(.caption.bold())
-            }
-            .widgetURL(URL(string: "jingtingasmr://player"))
-        }
-        .configurationDisplayName("静听 ASMR")
-        .description("打开静听 ASMR")
-        .supportedFamilies([.systemSmall])
+        // Widget extension deployment target is iOS 16.1 (Live Activities);
+        // on iOS 15 the system ignores this extension and the app itself
+        // (iOS 15.0) installs and runs with system Now Playing controls.
+        NowPlayingLiveActivity()
     }
 }
 
