@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showPlayer = false
     @State private var wasBackgrounded = false
+    @State private var expandTabBar = false
 
     var body: some View {
         Group {
@@ -14,13 +15,13 @@ struct ContentView: View {
                 // accessory above it, Apple Music style. isEnabled hides
                 // the accessory pill entirely when nothing is playing.
                 tabView
-                    .tabBarMinimizeBehavior(.onScrollDown)
+                    .tabBarMinimizeBehavior(expandTabBar ? .never : .onScrollDown)
                     .tabViewBottomAccessory(isEnabled: player.currentTrack != nil) {
                         MiniPlayerView(inBottomAccessory: true) { showPlayer = true }
                     }
             } else if #available(iOS 26.0, *) {
                 tabView
-                    .tabBarMinimizeBehavior(.onScrollDown)
+                    .tabBarMinimizeBehavior(expandTabBar ? .never : .onScrollDown)
                     .tabViewBottomAccessory {
                         MiniPlayerView(inBottomAccessory: true) { showPlayer = true }
                     }
@@ -37,6 +38,12 @@ struct ContentView: View {
         }
         .background(AppBackground())
         .onAppear { player.startLiveActivityIfNeeded() }
+        .onReceive(NotificationCenter.default.publisher(for: .tabBarExpand)) { _ in
+            if !expandTabBar { expandTabBar = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tabBarShrink)) { _ in
+            if expandTabBar { expandTabBar = false }
+        }
         .onChange(of: scenePhase) { _, phase in
             // Tapping the Dynamic Island / lock-screen Now Playing just
             // foregrounds the app; land on the player page like Apple Music.

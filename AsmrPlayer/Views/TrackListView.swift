@@ -66,6 +66,8 @@ struct TrackListView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
     @State private var upTarget: UpTarget?
+    @State private var lastOffsetY: CGFloat = 0
+    @State private var accumulatedDelta: CGFloat = 0
 
     struct UpTarget: Identifiable, Hashable {
         var mid: Int64
@@ -135,6 +137,47 @@ struct TrackListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .modifier(ScrollDirectionReporter(lastOffsetY: $lastOffsetY,
+                                          accumulatedDelta: $accumulatedDelta))
+    }
+}
+
+extension Notification.Name {
+    /// Posted when the user scrolls back toward the top (expand the tab
+    /// bar) or deeper into the list (allow it to shrink again).
+    static let tabBarExpand = Notification.Name("tabBarExpand")
+    static let tabBarShrink = Notification.Name("tabBarShrink")
+}
+
+/// The system minimize-on-scroll does not reliably re-expand when the
+/// user scrolls back down toward the top, so report direction changes
+/// (with hysteresis) and let ContentView toggle the behavior.
+private struct ScrollDirectionReporter: ViewModifier {
+    @Binding var lastOffsetY: CGFloat
+    @Binding var accumulatedDelta: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y
+            } action: { _, newY in
+                let delta = newY - lastOffsetY
+                lastOffsetY = newY
+                if delta == 0 { return }
+                // Reset accumulation when direction flips.
+                if (delta > 0) != (accumulatedDelta > 0) { accumulatedDelta = 0 }
+                accumulatedDelta += delta
+                if accumulatedDelta < -40 {
+                    accumulatedDelta = 0
+                    NotificationCenter.default.post(name: .tabBarExpand, object: nil)
+                } else if accumulatedDelta > 40 {
+                    accumulatedDelta = 0
+                    NotificationCenter.default.post(name: .tabBarShrink, object: nil)
+                }
+            }
+        } else {
+            content
+        }
     }
 }
 
