@@ -2,6 +2,13 @@ import SwiftUI
 
 @main
 struct AsmrPlayerApp: App {
+    init() {
+        // Earliest point we control: start the in-app log before any
+        // other initialization so launch crashes leave a trace.
+        AppLog.start()
+        AppLog.log("stage: app init")
+    }
+
     @StateObject private var player = AudioPlayerManager()
     @StateObject private var library = LibraryStore()
     @AppStorage("appearance") private var appearance = "system"

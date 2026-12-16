@@ -38,7 +38,10 @@ struct ContentView: View {
             }
         }
         .background(AppBackground())
-        .onAppear { player.startLiveActivityIfNeeded() }
+        .onAppear {
+            AppLog.log("stage: content view appeared")
+            player.startLiveActivityIfNeeded()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .tabBarExpand)) { _ in
             if !expandTabBar { expandTabBar = true }
             // Re-arm minimize after a pause so the next scroll down

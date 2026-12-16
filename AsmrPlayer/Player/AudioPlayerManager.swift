@@ -69,6 +69,9 @@ final class AudioPlayerManager: ObservableObject {
     var onToggleFavorite: ((Track) -> Void)?
 
     init() {
+        // @StateObject may construct us before App.init runs.
+        AppLog.start()
+        AppLog.log("stage: player init")
         configureAudioSession()
         configureRemoteCommands()
         intentObservers.append(NotificationCenter.default.addObserver(
@@ -127,6 +130,7 @@ final class AudioPlayerManager: ObservableObject {
     // MARK: - Playback control
 
     func play(track: Track, in list: [Track]) {
+        AppLog.log("play: \(track.title) bvid=\(track.bvid ?? "?")")
         // 充电 tracks play their official preview segment.
         let biliQueue = list.filter { $0.source == .bilibili }
         queue = biliQueue.isEmpty ? [track] : biliQueue
@@ -316,6 +320,7 @@ final class AudioPlayerManager: ObservableObject {
                 }
                 errorMessage = "该充电视频暂无试听片段，充电后可听完整版"
             } else {
+                AppLog.log("playback load failed bvid=\(track.bvid ?? "?"): \(error.localizedDescription)")
                 errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
         }
@@ -409,6 +414,7 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func handleItemFailed(reason: String? = nil) {
+        AppLog.log("player item failed: \(reason ?? "unknown")")
         guard let track = currentTrack else { return }
         if let backup = pendingBackups.first(where: { !triedBackups.contains($0) }) {
             triedBackups.append(backup)
@@ -442,6 +448,7 @@ final class AudioPlayerManager: ObservableObject {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
+            AppLog.log("audio session failed: \(error.localizedDescription)")
             errorMessage = "音频会话初始化失败：\(error.localizedDescription)"
         }
     }

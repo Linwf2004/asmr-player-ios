@@ -47,8 +47,10 @@ struct HomeView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .background(AppBackground())
                 .task {
+                    AppLog.log("stage: home task, tracks=\(tracks.count)")
                     if tracks.isEmpty {
                         await loadSelected()
+                        AppLog.log("stage: home loaded, tracks=\(tracks.count) error=\(errorMessage ?? "none")")
                     }
                 }
         }
