@@ -7,7 +7,7 @@ on:
 
 permissions:
   contents: write
-
+  
 
 jobs:
   build:
@@ -25,7 +25,7 @@ jobs:
           xcodebuild -version
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: brew install xcodegen ldid
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -51,6 +51,18 @@ jobs:
           zip -r AsmrPlayer-unsigned.ipa Payload
           ls -lh AsmrPlayer-unsigned.ipa
 
+      - name: Package TrollStore .tipa (ldid pseudo-sign)
+        run: |
+          APP=$(find Payload -maxdepth 1 -name "*.app" | head -n 1)
+          for APPEX in "$APP"/PlugIns/*.appex; do
+            [ -d "$APPEX" ] || continue
+            EXE="$APPEX/$(basename "$APPEX" .appex)"
+            [ -f "$EXE" ] && ldid -Strollstore-entitlements.plist "$EXE"
+          done
+          ldid -Strollstore-entitlements.plist "$APP/$(basename "$APP" .app)"
+          zip -r AsmrPlayer-trollstore.tipa Payload
+          ls -lh AsmrPlayer-trollstore.tipa
+
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
@@ -62,8 +74,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" AsmrPlayer-unsigned.ipa \
+          gh release create "$TAG" AsmrPlayer-unsigned.ipa AsmrPlayer-trollstore.tipa \
             --title "静听 ASMR build ${{ github.run_number }}" \
-            --notes "Unsigned IPA, commit ${{ github.sha }}" \
+            --notes "Unsigned IPA + TrollStore .tipa, commit ${{ github.sha }}" \
             --target "${{ github.sha }}" || \
-          gh release upload "$TAG" AsmrPlayer-unsigned.ipa --clobber
+          gh release upload "$TAG" AsmrPlayer-unsigned.ipa AsmrPlayer-trollstore.tipa --clobber
