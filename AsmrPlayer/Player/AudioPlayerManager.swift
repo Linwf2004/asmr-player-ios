@@ -526,6 +526,16 @@ final class AudioPlayerManager: ObservableObject {
         lastActivityKey = key
         lastActivityElapsed = state.elapsed
         let content = ActivityContent(state: state, staleDate: nil)
+        if liveActivity == nil {
+            // A previous run killed while suspended never got willTerminate,
+            // so its activity can still be alive. Adopt one existing activity
+            // and end any duplicates instead of stacking a new one.
+            let existing = Activity<NowPlayingAttributes>.activities
+            liveActivity = existing.first
+            for extra in existing.dropFirst() {
+                Task { await extra.end(nil, dismissalPolicy: .immediate) }
+            }
+        }
         if let liveActivity {
             // Serialize updates: concurrent update() calls can land out of
             // order and resurrect the previous track's title.
@@ -541,10 +551,13 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func endLiveActivity() {
-        guard let liveActivity else { return }
-        self.liveActivity = nil
+        liveActivity = nil
         lastActivityKey = nil
-        Task { await liveActivity.end(nil, dismissalPolicy: .immediate) }
+        // End every activity of ours, including any left over from a
+        // previous run, so duplicates never linger.
+        for activity in Activity<NowPlayingAttributes>.activities {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
     }
 
     /// Live Activity state is capped at 4 KB total (title/author included),
