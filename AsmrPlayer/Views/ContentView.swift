@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var showPlayer = false
     @State private var wasBackgrounded = false
     @State private var expandTabBar = false
+    @State private var expandResetTask: Task<Void, Never>?
 
     var body: some View {
         Group {
@@ -40,9 +41,13 @@ struct ContentView: View {
         .onAppear { player.startLiveActivityIfNeeded() }
         .onReceive(NotificationCenter.default.publisher(for: .tabBarExpand)) { _ in
             if !expandTabBar { expandTabBar = true }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .tabBarShrink)) { _ in
-            if expandTabBar { expandTabBar = false }
+            // Re-arm minimize after a pause so the next scroll down
+            // shrinks again, without oscillating mid-scroll.
+            expandResetTask?.cancel()
+            expandResetTask = Task {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if !Task.isCancelled { expandTabBar = false }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             // Tapping the Dynamic Island / lock-screen Now Playing just

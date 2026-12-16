@@ -167,12 +167,13 @@ private struct ScrollDirectionReporter: ViewModifier {
                 // Reset accumulation when direction flips.
                 if (delta > 0) != (accumulatedDelta > 0) { accumulatedDelta = 0 }
                 accumulatedDelta += delta
-                if accumulatedDelta < -40 {
+                // Only report scroll-back expansion. Reporting shrink too
+                // made the bar oscillate between shrunk and expanded
+                // mid-scroll; the system shrinks it on its own once
+                // ContentView re-arms minimize after a pause.
+                if accumulatedDelta < -60 {
                     accumulatedDelta = 0
                     NotificationCenter.default.post(name: .tabBarExpand, object: nil)
-                } else if accumulatedDelta > 40 {
-                    accumulatedDelta = 0
-                    NotificationCenter.default.post(name: .tabBarShrink, object: nil)
                 }
             }
         } else {
