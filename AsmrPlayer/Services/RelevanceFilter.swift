@@ -42,6 +42,8 @@ enum RelevanceFilter {
         "新闻", "时政", "财经", "股票", "基金", "带货", "直播切片", "直播回放",
         "vlog", "日常记录", "探店", "美食探店", "吃播", "教程", "教学",
         "翻唱", "舞蹈", "跳舞", "唱歌", "说唱", "rap", "mv", "演唱会",
+        "广告", "小游戏", "试玩", "实况", "合唱", "唱响", "群星", "歌曲",
+        "单曲", "虚拟歌手", "演唱", "综艺", "挑战赛", "整蛊", "抽奖",
         "搞笑", "整活", "鬼畜", "吐槽", "reaction", "反应视频",
         "健身", "减肥", "化妆", "美妆", "穿搭", "护肤",
         "电影解说", "影视解说", "电视剧", "动漫解说", "番剧",
@@ -96,10 +98,13 @@ enum RelevanceFilter {
         // domain: drop.
         if hasUnrelatedMarker { return false }
 
-        // Ambiguous (no signals either way): keep. Erring on the side of
-        // keeping is the explicit requirement; only positively-unrelated
-        // items are removed above.
-        return true
+        // No ASMR signal anywhere (title/tags/description) and not a
+        // familiar UP主: this is how unrelated uploads (game ads, group
+        // songs) slipped into recommendations. Real ASMR from search
+        // carries the signal in tags/description even with a poetic
+        // title, and familiar UP主 are kept above, so dropping the
+        // signal-less remainder does not drop related content.
+        return familiar
     }
 
     /// Filter a batch for recommendation/category display: drop
