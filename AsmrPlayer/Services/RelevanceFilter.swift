@@ -42,7 +42,7 @@ enum RelevanceFilter {
         "新闻", "时政", "财经", "股票", "基金", "带货", "直播切片", "直播回放",
         "vlog", "日常记录", "探店", "美食探店", "吃播", "教程", "教学",
         "翻唱", "舞蹈", "跳舞", "唱歌", "说唱", "rap", "mv", "演唱会",
-        "广告", "小游戏", "试玩", "实况", "合唱", "唱响", "群星", "歌曲",
+        "广告", "小游戏", "游戏", "外卖", "试玩", "实况", "合唱", "唱响", "群星", "歌曲",
         "单曲", "虚拟歌手", "演唱", "综艺", "挑战赛", "整蛊", "抽奖",
         "搞笑", "整活", "鬼畜", "吐槽", "reaction", "反应视频",
         "健身", "减肥", "化妆", "美妆", "穿搭", "护肤",
@@ -82,12 +82,13 @@ enum RelevanceFilter {
         let hasWeak = weakSignals.contains(where: { haystack.contains($0) })
         let familiar = track.authorMid.map { familiarAuthors.contains($0) } ?? false
 
-        // Familiar UP主 + any weak hint, or familiar UP主 with nothing
-        // marking it as another domain: keep (their poetic titles are
-        // exactly what must not be mistakenly dropped).
+        // A weak hint keeps it (poetic ASMR titles), familiar or not.
+        // Familiarity alone no longer keeps a track: a familiar UP主's
+        // non-ASMR uploads (game videos, group songs) were exactly what
+        // kept slipping into recommendations.
         let hasUnrelatedMarker = unrelatedMarkers.contains(where: { title.contains($0) })
-        if familiar && !hasUnrelatedMarker { return true }
         if hasWeak && !hasUnrelatedMarker { return true }
+        _ = familiar
 
         // Clearly unrelated category with no strong signal: drop, unless a
         // weak signal plus familiar author already kept it above.
@@ -98,13 +99,10 @@ enum RelevanceFilter {
         // domain: drop.
         if hasUnrelatedMarker { return false }
 
-        // No ASMR signal anywhere (title/tags/description) and not a
-        // familiar UP主: this is how unrelated uploads (game ads, group
-        // songs) slipped into recommendations. Real ASMR from search
-        // carries the signal in tags/description even with a poetic
-        // title, and familiar UP主 are kept above, so dropping the
-        // signal-less remainder does not drop related content.
-        return familiar
+        // No ASMR signal anywhere (title/tags/description): drop, even
+        // from a familiar UP主. Real ASMR carries the signal in
+        // tags/description even with a poetic title.
+        return false
     }
 
     /// Filter a batch for recommendation/category display: drop
