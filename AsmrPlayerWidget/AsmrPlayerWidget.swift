@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
-import ActivityKit
-import AppIntents
+@_weakLinked import ActivityKit
+@_weakLinked import AppIntents
 
 @main
 struct AsmrPlayerWidgetBundle: WidgetBundle {
