@@ -14,7 +14,7 @@ struct PlayerView: View {
     private let sleepOptions = [15, 30, 45, 60, 90]
 
     var body: some View {
-        NavigationStack {
+        AppNavigationContainer {
             ScrollView {
                 VStack(spacing: 20) {
                     cover
@@ -32,7 +32,7 @@ struct PlayerView: View {
             .navigationTitle("正在播放")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("关闭") { dismiss() }
                 }
             }
@@ -80,10 +80,10 @@ struct PlayerView: View {
             .disabled(player.currentTrack?.authorMid == nil)
             .sheet(isPresented: $showUp) {
                 if let track = player.currentTrack, let mid = track.authorMid {
-                    NavigationStack {
+                    AppNavigationContainer {
                         UpView(mid: mid, initialName: track.author)
                             .toolbar {
-                                ToolbarItem(placement: .topBarTrailing) {
+                                ToolbarItem(placement: .navigationBarTrailing) {
                                     Button("关闭") { showUp = false }
                                 }
                             }

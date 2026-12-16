@@ -5,7 +5,7 @@ struct LibraryView: View {
     @State private var tab = 0
 
     var body: some View {
-        NavigationStack {
+        AppNavigationContainer {
             Group {
                 if tab == 0 {
                     if library.favorites.isEmpty {
@@ -45,7 +45,7 @@ struct LibraryView: View {
                             }
                         }
                         .listStyle(.plain)
-                        .scrollContentBackground(.hidden)
+                        .hideScrollContentBackground()
                     }
                 } else {
                     if library.history.isEmpty {
@@ -72,7 +72,7 @@ struct LibraryView: View {
             .background(AppBackground())
             .toolbar {
                 if tab == 1, !library.history.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button("清空历史", role: .destructive) {
                             library.clearHistory()
                         }

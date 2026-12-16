@@ -85,9 +85,7 @@ struct TrackListView: View {
                 list
             }
         }
-        .navigationDestination(item: $upTarget) { target in
-            UpView(mid: target.mid, initialName: target.name)
-        }
+        .modifier(UpNavigationDestination(upTarget: $upTarget))
     }
 
     private var list: some View {
@@ -136,7 +134,7 @@ struct TrackListView: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .hideScrollContentBackground()
         .modifier(ScrollDirectionReporter(lastOffsetY: $lastOffsetY,
                                           accumulatedDelta: $accumulatedDelta))
     }

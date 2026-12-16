@@ -6,10 +6,45 @@ import AppIntents
 @main
 struct AsmrPlayerWidgetBundle: WidgetBundle {
     var body: some Widget {
-        NowPlayingLiveActivity()
+        if #available(iOS 16.1, *) {
+            NowPlayingLiveActivity()
+        } else {
+            // iOS 15: no Live Activities; a plain static widget keeps the
+            // extension valid. Lock-screen controls use Now Playing.
+            PlaceholderWidget()
+        }
     }
 }
 
+struct PlaceholderEntry: TimelineEntry { let date = Date() }
+
+struct PlaceholderProvider: TimelineProvider {
+    func placeholder(in context: Context) -> PlaceholderEntry { PlaceholderEntry() }
+    func getSnapshot(in context: Context, completion: @escaping (PlaceholderEntry) -> Void) {
+        completion(PlaceholderEntry())
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<PlaceholderEntry>) -> Void) {
+        completion(Timeline(entries: [PlaceholderEntry()], policy: .never))
+    }
+}
+
+struct PlaceholderWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "AsmrPlayerPlaceholder", provider: PlaceholderProvider()) { _ in
+            VStack(spacing: 6) {
+                Image(systemName: "moon.zzz.fill")
+                    .foregroundStyle(Color(red: 0.62, green: 0.55, blue: 0.95))
+                Text("静听 ASMR").font(.caption.bold())
+            }
+            .widgetURL(URL(string: "jingtingasmr://player"))
+        }
+        .configurationDisplayName("静听 ASMR")
+        .description("打开静听 ASMR")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+@available(iOS 16.1, *)
 struct NowPlayingLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: NowPlayingAttributes.self) { context in
@@ -103,33 +138,47 @@ struct NowPlayingLiveActivity: Widget {
         }
     }
 
+    @ViewBuilder
     private func controls(_ state: NowPlayingAttributes.ContentState) -> some View {
-        HStack(spacing: 36) {
-            Button(intent: PreviousTrackIntent()) {
-                Image(systemName: "backward.fill")
-                    .font(.title3)
+        if #available(iOS 17.0, *) {
+            HStack(spacing: 36) {
+                Button(intent: PreviousTrackIntent()) {
+                    Image(systemName: "backward.fill").font(.title3)
+                }
+                .buttonStyle(.plain)
+                Button(intent: TogglePlaybackIntent()) {
+                    Image(systemName: state.isPlaying ? "pause.fill" : "play.fill").font(.title2)
+                }
+                .buttonStyle(.plain)
+                Button(intent: NextTrackIntent()) {
+                    Image(systemName: "forward.fill").font(.title3)
+                }
+                .buttonStyle(.plain)
+                Button(intent: ToggleFavoriteIntent()) {
+                    Image(systemName: state.isFavorite ? "heart.fill" : "heart")
+                        .font(.title3)
+                        .foregroundStyle(state.isFavorite ? .pink : .primary)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            Button(intent: TogglePlaybackIntent()) {
-                Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title2)
-            }
-            .buttonStyle(.plain)
-            Button(intent: NextTrackIntent()) {
-                Image(systemName: "forward.fill")
-                    .font(.title3)
-            }
-            .buttonStyle(.plain)
-            Button(intent: ToggleFavoriteIntent()) {
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .foregroundStyle(.primary)
+        } else {
+            // iOS 16.1: Live Activity buttons need iOS 17; show state only,
+            // tapping the activity opens the app player.
+            HStack(spacing: 36) {
+                Image(systemName: "backward.fill").font(.title3)
+                Image(systemName: state.isPlaying ? "pause.fill" : "play.fill").font(.title2)
+                Image(systemName: "forward.fill").font(.title3)
                 Image(systemName: state.isFavorite ? "heart.fill" : "heart")
                     .font(.title3)
                     .foregroundStyle(state.isFavorite ? .pink : .primary)
             }
-            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .foregroundStyle(.primary)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 38)
-        .foregroundStyle(.primary)
     }
 
     @ViewBuilder

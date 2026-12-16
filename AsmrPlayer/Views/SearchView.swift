@@ -15,7 +15,7 @@ struct SearchView: View {
     private var currentOrder: String { refreshOrders[orderIndex % refreshOrders.count] }
 
     var body: some View {
-        NavigationStack {
+        AppNavigationContainer {
             Group {
                 if isLoading {
                     ProgressView("搜索中…")

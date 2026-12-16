@@ -6,7 +6,7 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
-        NavigationStack {
+        AppNavigationContainer {
             Form {
                 Section("外观") {
                     Picker("外观模式", selection: $appearance) {
@@ -35,15 +35,15 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("音源", value: "B站")
-                    LabeledContent("版本", value: "1.0")
+                    HStack { Text("音源"); Spacer(); Text("B站").foregroundStyle(.secondary) }
+                    HStack { Text("版本"); Spacer(); Text("1.0").foregroundStyle(.secondary) }
                     Text("B站接口为非官方接口，可能随时失效。音频流地址有有效期，播放失败时重新点一次即可刷新。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("设置")
-            .scrollContentBackground(.hidden)
+            .hideScrollContentBackground()
             .background(AppBackground())
             .confirmationDialog("确定清除全部播放历史？", isPresented: $showClearConfirm) {
                 Button("清除", role: .destructive) { library.clearHistory() }

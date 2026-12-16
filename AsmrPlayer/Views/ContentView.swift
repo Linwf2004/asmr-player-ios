@@ -49,7 +49,7 @@ struct ContentView: View {
                 if !Task.isCancelled { expandTabBar = false }
             }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { phase in
             // Tapping the Dynamic Island / lock-screen Now Playing just
             // foregrounds the app; land on the player page like Apple Music.
             if phase == .background {

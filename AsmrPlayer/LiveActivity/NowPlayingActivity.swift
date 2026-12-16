@@ -4,6 +4,7 @@ import AppIntents
 
 /// Shared between the app and the widget extension: our own Live Activity
 /// replaces the system Now Playing Dynamic Island presentation.
+@available(iOS 16.1, *)
 struct NowPlayingAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var title: String
@@ -25,6 +26,7 @@ extension Notification.Name {
 }
 
 /// Interactive Live Activity buttons run this intent in the app process.
+@available(iOS 17.0, *)
 struct TogglePlaybackIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "播放/暂停"
 
@@ -34,6 +36,7 @@ struct TogglePlaybackIntent: LiveActivityIntent {
     }
 }
 
+@available(iOS 17.0, *)
 struct NextTrackIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "下一首"
 
@@ -43,6 +46,7 @@ struct NextTrackIntent: LiveActivityIntent {
     }
 }
 
+@available(iOS 17.0, *)
 struct PreviousTrackIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "上一首"
 
@@ -52,6 +56,7 @@ struct PreviousTrackIntent: LiveActivityIntent {
     }
 }
 
+@available(iOS 17.0, *)
 struct ToggleFavoriteIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "收藏"
 

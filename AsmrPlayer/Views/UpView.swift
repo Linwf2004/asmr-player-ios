@@ -54,7 +54,7 @@ struct UpView: View {
         .navigationTitle(profile?.name ?? initialName)
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadAll() }
-        .onChange(of: order) { _, _ in
+        .onChange(of: order) { _ in
             Task { await reloadVideos() }
         }
     }

@@ -50,7 +50,13 @@ final class AudioPlayerManager: ObservableObject {
     private var currentStream: BilibiliService.AudioStream?
     private var hlsLoader: DashHLSLoader?
     private var statusObserver: NSKeyValueObservation?
-    private var liveActivity: Activity<NowPlayingAttributes>?
+    /// Type-erased storage: Activity is iOS 16.1+, the app supports 15+.
+    private var liveActivityStorage: Any?
+    @available(iOS 16.1, *)
+    private var liveActivity: Activity<NowPlayingAttributes>? {
+        get { liveActivityStorage as? Activity<NowPlayingAttributes> }
+        set { liveActivityStorage = newValue }
+    }
     private var activityUpdateTask: Task<Void, Never>?
     private var lastActivityKey: String?
     private var lastActivityElapsed: Double = -100
@@ -70,7 +76,7 @@ final class AudioPlayerManager: ObservableObject {
             // Best effort: end the Live Activity when the app is killed.
             // (If the app is suspended when swiped away, iOS may not deliver
             // this; the activity then goes stale on its own.)
-            guard let activity = self?.liveActivity else { return }
+            guard #available(iOS 16.1, *), let activity = self?.liveActivity else { return }
             let semaphore = DispatchSemaphore(value: 0)
             Task {
                 await activity.end(nil, dismissalPolicy: .immediate)
@@ -483,16 +489,39 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func updateNowPlaying() {
-        // Intentionally do not publish MPNowPlayingInfo: that is what drives
-        // the system Dynamic Island / lock-screen card, and our Live Activity
-        // replaces it. Remote commands stay enabled for AirPods etc.
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        MPNowPlayingInfoCenter.default().playbackState = .stopped
-        if let track = currentTrack {
-            updateLiveActivity(track: track)
+        if #available(iOS 16.1, *), ActivityAuthorizationInfo().areActivitiesEnabled {
+            // Intentionally do not publish MPNowPlayingInfo: that is what
+            // drives the system Dynamic Island / lock-screen card, and our
+            // Live Activity replaces it. Remote commands stay enabled.
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            MPNowPlayingInfoCenter.default().playbackState = .stopped
+            updateLiveActivity(track: currentTrack)
         } else {
-            updateLiveActivity(track: nil)
+            // iOS 15 / 16.0 (or Live Activities off): no Live Activity, so
+            // publish the system Now Playing card for lock-screen controls.
+            publishSystemNowPlaying()
         }
+    }
+
+    private func publishSystemNowPlaying() {
+        guard let track = currentTrack else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            MPNowPlayingInfoCenter.default().playbackState = .stopped
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.author,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0
+        ]
+        let total = duration > 0 ? duration : Double(track.duration ?? 0)
+        if total > 0 { info[MPMediaItemPropertyPlaybackDuration] = total }
+        if let artwork = artworkCache[track.id] {
+            info[MPMediaItemPropertyArtwork] = artwork
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
     }
 
     /// Our own Live Activity on the Dynamic Island / lock screen, replacing
@@ -503,6 +532,7 @@ final class AudioPlayerManager: ObservableObject {
         updateNowPlaying()
     }
 
+    @available(iOS 16.1, *)
     private func updateLiveActivity(track: Track?) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let state = NowPlayingAttributes.ContentState(
@@ -551,6 +581,7 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func endLiveActivity() {
+        guard #available(iOS 16.1, *) else { return }
         liveActivity = nil
         lastActivityKey = nil
         // End every activity of ours, including any left over from a

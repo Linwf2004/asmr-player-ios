@@ -38,7 +38,7 @@ struct HomeView: View {
     @State private var recommendOrder = "click"
 
     var body: some View {
-        NavigationStack {
+        AppNavigationContainer {
             content
                 .safeAreaInset(edge: .top, spacing: 0) { categoryBar }
                 .navigationTitle("静听 ASMR")
