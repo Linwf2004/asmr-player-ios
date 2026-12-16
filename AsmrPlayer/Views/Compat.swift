@@ -34,7 +34,7 @@ struct UpNavigationDestination: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 16.0, *) {
+        if #available(iOS 17.0, *) {
             content.navigationDestination(item: $upTarget) { target in
                 UpView(mid: target.mid, initialName: target.name)
             }

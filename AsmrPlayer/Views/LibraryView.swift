@@ -71,11 +71,15 @@ struct LibraryView: View {
             .navigationTitle("我的")
             .background(AppBackground())
             .toolbar {
-                if tab == 1, !library.history.isEmpty {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                // ToolbarContentBuilder buildIf is iOS 16+; keep the item
+                // always present and hide it when not applicable (iOS 15).
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if tab == 1, !library.history.isEmpty {
                         Button("清空历史", role: .destructive) {
                             library.clearHistory()
                         }
+                    } else {
+                        EmptyView()
                     }
                 }
             }
