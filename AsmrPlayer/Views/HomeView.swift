@@ -42,6 +42,9 @@ struct HomeView: View {
             content
                 .safeAreaInset(edge: .top, spacing: 0) { categoryBar }
                 .navigationTitle("静听 ASMR")
+                // Inline title: the large title slides under the frosted
+                // category bar inset and gets covered while scrolling.
+                .navigationBarTitleDisplayMode(.inline)
                 .background(AppBackground())
                 .task {
                     if tracks.isEmpty {
